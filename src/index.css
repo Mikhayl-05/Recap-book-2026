@@ -1,0 +1,314 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Fraunces", ui-serif, Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    height: 100dvh;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    font-family: var(--font-display);
+    background-color: #244735;
+    color: #16181c;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    touch-action: manipulation;
+  }
+}
+
+/* Safe area padding helpers for notched phones */
+.safe-pt {
+  padding-top: max(1rem, env(safe-area-inset-top));
+}
+
+.safe-pb {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* Hidden scrollbars for horizontal tab strips */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* 3D Book mechanics (desktop double-spread & mobile hinged 3D leaves) */
+.passport-stage {
+  perspective: 2200px;
+  perspective-origin: 50% 46%;
+}
+
+.passport-stage-mobile {
+  perspective: 1550px;
+  perspective-origin: 36% 48%;
+}
+
+.passport-book {
+  transform-style: preserve-3d;
+  transition: transform 780ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.passport-sheet {
+  transform-style: preserve-3d;
+  transform-origin: left center;
+  transition: transform 860ms cubic-bezier(0.25, 0.84, 0.3, 1);
+  will-change: transform;
+}
+
+.passport-sheet.is-flipped {
+  transform: rotateY(-180deg);
+}
+
+.passport-leaf-mobile {
+  transform-style: preserve-3d;
+  transform-origin: left center;
+  transition:
+    transform 680ms cubic-bezier(0.24, 0.82, 0.28, 1),
+    opacity 320ms ease;
+  will-change: transform;
+}
+
+.passport-leaf-mobile.is-flipped {
+  transform: rotateY(-172deg) translateZ(1px);
+}
+
+/* Dynamic glossy/matte shadow sweep while a leaf swings through 3D space */
+.passport-flip-shade {
+  opacity: 0;
+  transition: opacity 420ms ease;
+  pointer-events: none;
+}
+
+.passport-sheet.is-swinging .passport-flip-shade,
+.passport-leaf-mobile.is-swinging .passport-flip-shade {
+  opacity: 1;
+}
+
+.passport-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translateZ(0.6px);
+  transform-style: flat;
+  isolation: isolate;
+}
+
+.passport-face-back {
+  transform: rotateY(180deg) translateZ(0.6px);
+}
+
+/* Embossed metallic foil effects */
+.foil-gold {
+  background: linear-gradient(
+    135deg,
+    #f6e2a5 0%,
+    #cfa04a 24%,
+    #fae9b7 48%,
+    #b68432 74%,
+    #ecd18a 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.55)) drop-shadow(0 -0.5px 0 rgba(255, 240, 195, 0.28));
+}
+
+.foil-silver {
+  background: linear-gradient(
+    135deg,
+    #f3f6fa 0%,
+    #a9b4c2 28%,
+    #ffffff 52%,
+    #8d98a7 78%,
+    #e2e8f0 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.55)) drop-shadow(0 -0.5px 0 rgba(255, 255, 255, 0.3));
+}
+
+.foil-copper {
+  background: linear-gradient(
+    135deg,
+    #f7d0bd 0%,
+    #c97b59 28%,
+    #fce0d1 52%,
+    #a85d3d 78%,
+    #e8b39a 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.55)) drop-shadow(0 -0.5px 0 rgba(255, 224, 209, 0.25));
+}
+
+/* Tactile ink stamp feel */
+.ink-stamp {
+  mix-blend-mode: multiply;
+}
+
+/* Animated dappled sunlight leaf shadows (compositor-only, tuned for mobile GPU) */
+@keyframes leafDriftA {
+  0% {
+    transform: translate3d(-1.6%, -1.1%, 0) rotate(-1.2deg) scale(1.03);
+  }
+  50% {
+    transform: translate3d(1.8%, 1.3%, 0) rotate(1.2deg) scale(1.05);
+  }
+  100% {
+    transform: translate3d(-1.6%, -1.1%, 0) rotate(-1.2deg) scale(1.03);
+  }
+}
+
+@keyframes leafDriftB {
+  0% {
+    transform: translate3d(1.4%, 1%, 0) rotate(0.9deg) scale(1.04);
+  }
+  50% {
+    transform: translate3d(-1.6%, -1.2%, 0) rotate(-1.4deg) scale(1.01);
+  }
+  100% {
+    transform: translate3d(1.4%, 1%, 0) rotate(0.9deg) scale(1.04);
+  }
+}
+
+@keyframes warmSunPulse {
+  0%,
+  100% {
+    opacity: 0.26;
+  }
+  50% {
+    opacity: 0.38;
+  }
+}
+
+.leaf-shadow-a {
+  animation: leafDriftA 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.leaf-shadow-b {
+  animation: leafDriftB 24s ease-in-out infinite;
+  will-change: transform;
+}
+
+.sun-patch {
+  animation: warmSunPulse 14s ease-in-out infinite;
+  will-change: opacity;
+}
+
+/* Mobile slide-in animation for single-page reader */
+@keyframes mobilePageEnterNext {
+  from {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0) scale(0.985) rotate(0.6deg);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes mobilePageEnterPrev {
+  from {
+    opacity: 0;
+    transform: translate3d(-26px, 0, 0) scale(0.985) rotate(-0.6deg);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+.animate-page-next {
+  animation: mobilePageEnterNext 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-page-prev {
+  animation: mobilePageEnterPrev 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .leaf-shadow-a,
+  .leaf-shadow-b,
+  .sun-patch,
+  .animate-page-next,
+  .animate-page-prev {
+    animation: none;
+  }
+  .passport-book,
+  .passport-sheet,
+  .passport-leaf-mobile {
+    transition-duration: 120ms;
+  }
+}
+
+/* Custom subtle scrollbars for customize drawer */
+.drawer-scroll {
+  -webkit-overflow-scrolling: touch;
+}
+.drawer-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.drawer-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.drawer-scroll::-webkit-scrollbar-thumb {
+  background: rgba(22, 44, 82, 0.18);
+  border-radius: 999px;
+}
+.drawer-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(22, 44, 82, 0.32);
+}
+
+/* Subtle paper grain pattern layered on top of flat/colored spreads */
+.paper-grain-overlay {
+  background-image: url("/src/assets/images/archival_paper_texture_1797688374539.jpg");
+  background-size: cover;
+  background-position: center;
+}
+
+.leather-cover-surface {
+  background-image: url("/src/assets/images/navy_leather_texture_1797688377166.jpg");
+  background-size: cover;
+  background-position: center;
+}
+
+/* Thin subtle drafting grid for blueprint rhythm page */
+.blueprint-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Subtle passport archival grid for monthly stamp sheet */
+.archival-grid {
+  background-image:
+    linear-gradient(to right, rgba(22, 44, 82, 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(22, 44, 82, 0.065) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Better range input touch thumb */
+input[type="range"] {
+  min-height: 28px;
+}

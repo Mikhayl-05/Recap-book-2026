@@ -1,0 +1,6 @@
+{
+  "name": "Field Passport — Year in Review",
+  "description": "An interactive 3D personal passport and year-in-review notebook resting on an architectural cutting mat with live customization and export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
