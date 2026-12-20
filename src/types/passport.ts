@@ -9,6 +9,57 @@ export type TextBgStyle = 'none' | 'pill' | 'tape' | 'outline';
 
 export type ClickActionType = 'none' | 'note' | 'confetti' | 'link';
 
+export type ElementAnimIn =
+  | 'none'
+  | 'fade'
+  | 'pop'
+  | 'zoom'
+  | 'slide-up'
+  | 'slide-down'
+  | 'slide-left'
+  | 'slide-right'
+  | 'drop'
+  | 'flip'
+  | 'typewriter'
+  | 'blur';
+
+export type ElementAnimOut =
+  | 'none'
+  | 'fade'
+  | 'pop'
+  | 'zoom'
+  | 'slide-up'
+  | 'slide-down'
+  | 'slide-left'
+  | 'slide-right';
+
+export type ElementAnimLoop =
+  | 'none'
+  | 'float'
+  | 'wiggle'
+  | 'pulse'
+  | 'bounce'
+  | 'sway'
+  | 'glow';
+
+export type StrokeAnimIn = 'none' | 'draw' | 'fade' | 'pop' | 'zoom';
+export type StrokeAnimOut = 'none' | 'fade' | 'undraw' | 'zoom';
+
+export interface ElementAnimationConfig {
+  in?: ElementAnimIn;
+  out?: ElementAnimOut;
+  loop?: ElementAnimLoop;
+  durationMs?: number;
+  delayMs?: number;
+  outDurationMs?: number;
+}
+
+export interface StrokeAnimationConfig {
+  in?: StrokeAnimIn;
+  out?: StrokeAnimOut;
+  durationMs?: number;
+}
+
 export interface CanvasClickAction {
   type: ClickActionType;
   value?: string;
@@ -23,6 +74,7 @@ export interface BaseCanvasElement {
   rotation: number; // degrees
   zIndex: number;
   clickAction?: CanvasClickAction;
+  animation?: ElementAnimationConfig;
 }
 
 export interface MediaCanvasElement extends BaseCanvasElement {
@@ -86,6 +138,7 @@ export interface DoodleStroke {
   color: string;
   width: number; // px in 430x580 coordinate space
   brush: BrushStyle;
+  animation?: StrokeAnimationConfig;
 }
 
 export interface PageStyleOverride {
@@ -97,6 +150,7 @@ export interface PageCanvasData {
   elements: CanvasElement[];
   strokes: DoodleStroke[];
   override?: PageStyleOverride;
+  defaultStrokeAnim?: StrokeAnimationConfig;
 }
 
 export interface CustomPage {

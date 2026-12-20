@@ -13,6 +13,8 @@ import {
   AlignCenter,
   AlignRight,
   PartyPopper,
+  Wand2,
+  X,
 } from 'lucide-react';
 import {
   BadgeCanvasElement,
@@ -22,13 +24,26 @@ import {
   ClickActionType,
   DoodlePoint,
   DoodleStroke,
+  ElementAnimationConfig,
   MediaCanvasElement,
   PageCanvasData,
   PhotoStyleMode,
   StatCanvasElement,
+  StrokeAnimIn,
+  StrokeAnimOut,
   TextBgStyle,
   TextCanvasElement,
 } from '../types/passport';
+import {
+  ANIM_IN_PRESETS,
+  ANIM_LOOP_PRESETS,
+  ANIM_OUT_PRESETS,
+  getAnimInClass,
+  getAnimLoopClass,
+  getAnimOutClass,
+  resolveElementAnimation,
+  resolveStrokeAnimation,
+} from '../utils/animationPresets';
 import { fetchPublicMediaBlob } from '../lib/notebookCloud';
 import { getCachedMediaUrl, setCachedMediaUrl } from '../lib/mediaCache';
 
@@ -37,7 +52,11 @@ export interface ActiveBrushConfig {
   color: string;
   width: number;
   style: BrushStyle;
+  strokeAnimIn?: StrokeAnimIn;
+  strokeAnimOut?: StrokeAnimOut;
 }
+
+export type CanvasAnimPhase = 'hidden' | 'enter' | 'idle' | 'exit';
 
 interface PageCanvasOverlayProps {
   pageKey: string;
@@ -50,7 +69,9 @@ interface PageCanvasOverlayProps {
   pageWidth: number;
   pageHeight: number;
   allowUnpublishedMedia?: boolean;
-  isFlipSnapshot?: boolean; // true inside rotating flip leaf: renders full elements/strokes non-interactively
+  isFlipSnapshot?: boolean;
+  animPhase?: CanvasAnimPhase;
+  animToken?: number;
   onTriggerNote?: (text: string) => void;
   onTriggerConfetti?: (clientX: number, clientY: number) => void;
 }
@@ -210,11 +231,63 @@ export const ResolvedMediaContent: React.FC<{
   );
 };
 
+const TypewriterText: React.FC<{
+  text: string;
+  active: boolean;
+  durationMs: number;
+  delayMs: number;
+  runKey: string;
+}> = ({ text, active, durationMs, delayMs, runKey }) => {
+  const [shown, setShown] = useState(active ? 0 : text.length);
+  const [typing, setTyping] = useState(false);
+
+  useEffect(() => {
+    if (!active) {
+      setShown(text.length);
+      setTyping(false);
+      return;
+    }
+    setShown(0);
+    setTyping(true);
+    let intervalId: number | null = null;
+    const total = Math.max(1, text.length);
+    const stepMs = Math.max(18, Math.round(durationMs / total));
+
+    const startTimer = window.setTimeout(() => {
+      let i = 0;
+      intervalId = window.setInterval(() => {
+        i += 1;
+        setShown(i);
+        if (i >= total) {
+          if (intervalId) window.clearInterval(intervalId);
+          setTyping(false);
+        }
+      }, stepMs);
+    }, Math.max(0, delayMs));
+
+    return () => {
+      window.clearTimeout(startTimer);
+      if (intervalId) window.clearInterval(intervalId);
+    };
+  }, [active, text, durationMs, delayMs, runKey]);
+
+  return (
+    <>
+      {text.slice(0, shown)}
+      {typing && <span className="typewriter-caret" aria-hidden="true" />}
+    </>
+  );
+};
+
 export const CanvasElementVisual: React.FC<{
   el: CanvasElement;
   allowUnpublishedMedia?: boolean;
   isEditable: boolean;
   isFlipSnapshot?: boolean;
+  typewriterActive?: boolean;
+  typewriterDurationMs?: number;
+  typewriterDelayMs?: number;
+  typewriterKey?: string;
   editingTextId?: string | null;
   editingCaptionId?: string | null;
   onChangeText?: (val: string) => void;
@@ -227,6 +300,10 @@ export const CanvasElementVisual: React.FC<{
   allowUnpublishedMedia,
   isEditable,
   isFlipSnapshot = false,
+  typewriterActive = false,
+  typewriterDurationMs = 850,
+  typewriterDelayMs = 0,
+  typewriterKey = '0',
   editingTextId,
   editingCaptionId,
   onChangeText,
@@ -357,7 +434,17 @@ export const CanvasElementVisual: React.FC<{
           textShadow: t.bgStyle === 'none' ? '0 1px 6px rgba(0,0,0,0.12)' : undefined,
         }}
       >
-        {t.content || 'Double tap to edit'}
+        {typewriterActive ? (
+          <TypewriterText
+            text={t.content || 'Double tap to edit'}
+            active={typewriterActive}
+            durationMs={typewriterDurationMs}
+            delayMs={typewriterDelayMs}
+            runKey={typewriterKey}
+          />
+        ) : (
+          t.content || 'Double tap to edit'
+        )}
       </div>
     );
   }
@@ -436,6 +523,8 @@ export const PageCanvasOverlay: React.FC<PageCanvasOverlayProps> = ({
   pageHeight,
   allowUnpublishedMedia = false,
   isFlipSnapshot = false,
+  animPhase = 'idle',
+  animToken = 0,
   onTriggerNote,
   onTriggerConfetti,
 }) => {
@@ -445,6 +534,9 @@ export const PageCanvasOverlay: React.FC<PageCanvasOverlayProps> = ({
   const [editingCaptionId, setEditingCaptionId] = useState<string | null>(null);
   const [snapGuide, setSnapGuide] = useState<{ x: boolean; y: boolean }>({ x: false, y: false });
   const [popId, setPopId] = useState<string | null>(null);
+  const [animPanelOpen, setAnimPanelOpen] = useState(false);
+  const [previewMap, setPreviewMap] = useState<Record<string, number>>({});
+  const [newlyDrawnIds, setNewlyDrawnIds] = useState<Set<string>>(() => new Set());
 
   const dragRef = useRef<{
     mode: 'move' | 'resize' | 'rotate';
@@ -465,6 +557,7 @@ export const PageCanvasOverlay: React.FC<PageCanvasOverlayProps> = ({
 
   const updateElements = (nextElements: CanvasElement[]) => {
     onUpdatePage(pageKey, {
+      ...canvasData,
       elements: nextElements,
       strokes,
       override: canvasData?.override,
@@ -476,6 +569,22 @@ export const PageCanvasOverlay: React.FC<PageCanvasOverlayProps> = ({
       elements.map((el) => (el.id === id ? ({ ...el, ...patch } as CanvasElement) : el))
     );
   };
+
+  const triggerElementPreview = (id: string) => {
+    setPreviewMap((prev) => ({ ...prev, [id]: (prev[id] || 0) + 1 }));
+  };
+
+  const updateElementAnim = (el: CanvasElement, patch: Partial<ElementAnimationConfig>) => {
+    const nextAnim: ElementAnimationConfig = { ...(el.animation || {}), ...patch };
+    updateElementById(el.id, { animation: nextAnim });
+    if (patch.in !== undefined || patch.durationMs !== undefined || patch.delayMs !== undefined) {
+      triggerElementPreview(el.id);
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedId) setAnimPanelOpen(false);
+  }, [selectedId]);
 
   const cycleMediaStyle = (el: MediaCanvasElement) => {
     const idx = STYLE_MODE_ORDER.indexOf(el.styleMode);
@@ -528,6 +637,11 @@ export const PageCanvasOverlay: React.FC<PageCanvasOverlayProps> = ({
       color: brush.color,
       width: brush.width,
       brush: brush.style,
+      animation: {
+        in: brush.strokeAnimIn || canvasData?.defaultStrokeAnim?.in || 'draw',
+        out: brush.strokeAnimOut || canvasData?.defaultStrokeAnim?.out || 'undraw',
+        durationMs: canvasData?.defaultStrokeAnim?.durationMs || 720,
+      },
     });
   };
 
@@ -548,7 +662,13 @@ export const PageCanvasOverlay: React.FC<PageCanvasOverlayProps> = ({
     e.stopPropagation();
     const committed = activeStroke;
     setActiveStroke(null);
+    setNewlyDrawnIds((prev) => {
+      const next = new Set(prev);
+      next.add(committed.id);
+      return next;
+    });
     onUpdatePage(pageKey, {
+      ...canvasData,
       elements,
       strokes: [...strokes, committed],
       override: canvasData?.override,
@@ -633,7 +753,7 @@ export const PageCanvasOverlay: React.FC<PageCanvasOverlayProps> = ({
     };
   };
 
-  const renderStroke = (stroke: DoodleStroke) => {
+  const renderStroke = (stroke: DoodleStroke, idx: number, isLive = false) => {
     const d = pointsToSvgPath(stroke.points, pageWidth, pageHeight);
     if (!d) return null;
     const isHighlighter = stroke.brush === 'highlighter';
@@ -646,28 +766,77 @@ export const PageCanvasOverlay: React.FC<PageCanvasOverlayProps> = ({
       ? stroke.width * 1.55
       : stroke.width;
 
+    const sAnim = resolveStrokeAnimation(stroke.animation, canvasData?.defaultStrokeAnim);
+    const skipEnterAnim = isLive || (newlyDrawnIds.has(stroke.id) && animPhase === 'idle');
+
+    let animCls = '';
+    let animStyle: React.CSSProperties = {};
+    if (!skipEnterAnim) {
+      if (animPhase === 'hidden') {
+        animStyle = { opacity: 0 };
+      } else if (animPhase === 'enter') {
+        const delayMs = Math.min(900, idx * 110);
+        if (sAnim.in === 'draw') {
+          animCls = 'stroke-in-draw';
+          animStyle = { animationDuration: `${sAnim.durationMs}ms`, animationDelay: `${delayMs}ms` };
+        } else if (sAnim.in === 'fade') {
+          animCls = 'anim-in-fade';
+          animStyle = { animationDuration: `${Math.min(700, sAnim.durationMs)}ms`, animationDelay: `${delayMs}ms` };
+        } else if (sAnim.in === 'pop') {
+          animCls = 'stroke-in-pop';
+          animStyle = { animationDuration: `${Math.min(600, sAnim.durationMs)}ms`, animationDelay: `${delayMs}ms` };
+        } else if (sAnim.in === 'zoom') {
+          animCls = 'stroke-in-zoom';
+          animStyle = { animationDuration: `${Math.min(600, sAnim.durationMs)}ms`, animationDelay: `${delayMs}ms` };
+        }
+      } else if (animPhase === 'exit') {
+        if (sAnim.out === 'undraw') {
+          animCls = 'stroke-out-undraw';
+          animStyle = { animationDuration: '280ms' };
+        } else if (sAnim.out === 'fade') {
+          animCls = 'anim-out-fade';
+          animStyle = { animationDuration: '260ms' };
+        } else if (sAnim.out === 'zoom') {
+          animCls = 'stroke-out-zoom';
+          animStyle = { animationDuration: '260ms' };
+        } else {
+          animStyle = { opacity: 0 };
+        }
+      }
+    }
+
+    const usePathLength = animCls === 'stroke-in-draw' || animCls === 'stroke-out-undraw';
+    const dashedProp =
+      !usePathLength && isDashed ? `${strokeW * 2} ${strokeW * 1.8}` : undefined;
+
     return (
-      <g key={stroke.id}>
+      <g key={`${stroke.id}-${animPhase}-${animToken}`}>
         {isNeon && (
           <path
             d={d}
+            pathLength={usePathLength ? 100 : undefined}
             fill="none"
             stroke={stroke.color}
             strokeWidth={strokeW * 2.2}
             strokeLinecap="round"
             strokeLinejoin="round"
-            opacity={0.32}
+            opacity={animPhase === 'hidden' ? 0 : 0.32}
+            className={animCls}
+            style={animStyle}
           />
         )}
         <path
           d={d}
+          pathLength={usePathLength ? 100 : undefined}
           fill="none"
           stroke={isNeon ? '#ffffff' : stroke.color}
           strokeWidth={isNeon ? Math.max(1.5, strokeW * 0.55) : strokeW}
           strokeLinecap={isHighlighter ? 'square' : 'round'}
           strokeLinejoin="round"
-          strokeDasharray={isDashed ? `${strokeW * 2} ${strokeW * 1.8}` : undefined}
-          opacity={isHighlighter ? 0.38 : 0.96}
+          strokeDasharray={dashedProp}
+          opacity={animPhase === 'hidden' ? 0 : isHighlighter ? 0.38 : 0.96}
+          className={animCls}
+          style={animStyle}
         />
       </g>
     );
@@ -695,7 +864,7 @@ export const PageCanvasOverlay: React.FC<PageCanvasOverlayProps> = ({
         </div>
       )}
 
-      {/* Vector SVG Doodle Layer — follows flip animations identically! */}
+      {/* Vector SVG Doodle Layer — animates with trail/fade/pop AFTER page settles! */}
       <svg
         viewBox={`0 0 ${pageWidth} ${pageHeight}`}
         preserveAspectRatio="none"
@@ -704,126 +873,180 @@ export const PageCanvasOverlay: React.FC<PageCanvasOverlayProps> = ({
             ? 'pointer-events-auto cursor-crosshair touch-none'
             : 'pointer-events-none'
         }`}
-        style={{ zIndex: brush.enabled ? 45 : 22 }}
+        style={{
+          zIndex: brush.enabled ? 45 : 22,
+          visibility: animPhase === 'hidden' ? 'hidden' : 'visible',
+        }}
         onPointerDown={handleDrawPointerDown}
         onPointerMove={handleDrawPointerMove}
         onPointerUp={handleDrawPointerUp}
         onPointerCancel={handleDrawPointerUp}
       >
-        {strokes.map(renderStroke)}
-        {activeStroke && renderStroke(activeStroke)}
+        {animPhase !== 'hidden' && strokes.map((s, idx) => renderStroke(s, idx, false))}
+        {activeStroke && renderStroke(activeStroke, 0, true)}
       </svg>
 
-      {/* Freeform Elements Layer — ALWAYS mounted even inside flipping leaf snapshot */}
-      {elements.map((el) => {
-        const isSelected = isEditable && !brush.enabled && selectedId === el.id && !isFlipSnapshot;
-        const isPop = popId === el.id;
-        const hasVisitorAction =
-          !isEditable &&
-          !isFlipSnapshot &&
-          el.clickAction &&
-          el.clickAction.type !== 'none';
+      {/* Freeform Elements Layer — clean enter/loop/exit choreography! */}
+      {animPhase !== 'hidden' &&
+        elements.map((el, idx) => {
+          const isSelected = isEditable && !brush.enabled && selectedId === el.id && !isFlipSnapshot;
+          const isPop = popId === el.id;
+          const hasVisitorAction =
+            !isEditable &&
+            !isFlipSnapshot &&
+            el.clickAction &&
+            el.clickAction.type !== 'none';
 
-        return (
-          <div
-            key={el.id}
-            data-interactive={isEditable || hasVisitorAction || el.type === 'video' ? 'true' : undefined}
-            onPointerDown={(e) => startElementDrag(e, el, 'move')}
-            onClick={(e) => {
-              if (isFlipSnapshot) return;
-              if (!isEditable) {
-                if (!hasVisitorAction) return;
-                e.stopPropagation();
-                if (el.clickAction?.type === 'confetti') {
-                  onTriggerConfetti?.(e.clientX, e.clientY);
-                  setPopId(el.id);
-                  window.setTimeout(() => setPopId((curr) => (curr === el.id ? null : curr)), 280);
-                } else if (el.clickAction?.type === 'note' && el.clickAction.value) {
-                  onTriggerNote?.(el.clickAction.value);
-                } else if (el.clickAction?.type === 'link' && el.clickAction.value) {
-                  const rawUrl = el.clickAction.value.trim();
-                  if (/^https?:\/\//i.test(rawUrl)) {
-                    const a = document.createElement('a');
-                    a.href = rawUrl;
-                    a.target = '_blank';
-                    a.rel = 'noopener noreferrer';
-                    a.click();
+          const anim = resolveElementAnimation(el, idx);
+          const previewTick = previewMap[el.id] || 0;
+          const isPreviewing = previewTick > 0;
+          const isCurrentlyEditing = editingTextId === el.id || editingCaptionId === el.id;
+
+          let phaseClass = '';
+          let phaseStyle: React.CSSProperties = {};
+          if (animPhase === 'exit') {
+            phaseClass = getAnimOutClass(anim.out);
+            phaseStyle = {
+              animationDuration: `${anim.outDurationMs}ms`,
+              animationDelay: '0ms',
+            };
+          } else if (animPhase === 'enter' || isPreviewing) {
+            phaseClass = getAnimInClass(anim.in);
+            phaseStyle = {
+              animationDuration: `${anim.durationMs}ms`,
+              animationDelay: isPreviewing ? '0ms' : `${anim.delayMs}ms`,
+            };
+          }
+
+          const loopActive =
+            (animPhase === 'enter' || animPhase === 'idle') &&
+            anim.loop !== 'none' &&
+            !isCurrentlyEditing &&
+            !dragRef.current;
+          const loopClass = loopActive ? getAnimLoopClass(anim.loop) : '';
+
+          const useTypewriter =
+            el.type === 'text' &&
+            anim.in === 'typewriter' &&
+            (animPhase === 'enter' || isPreviewing) &&
+            !isCurrentlyEditing;
+
+          return (
+            <div
+              key={el.id}
+              data-interactive={
+                (isEditable || hasVisitorAction || el.type === 'video') && animPhase !== 'exit'
+                  ? 'true'
+                  : undefined
+              }
+              onPointerDown={(e) => startElementDrag(e, el, 'move')}
+              onClick={(e) => {
+                if (isFlipSnapshot || animPhase === 'exit') return;
+                if (!isEditable) {
+                  if (!hasVisitorAction) return;
+                  e.stopPropagation();
+                  if (el.clickAction?.type === 'confetti') {
+                    onTriggerConfetti?.(e.clientX, e.clientY);
+                    setPopId(el.id);
+                    window.setTimeout(() => setPopId((curr) => (curr === el.id ? null : curr)), 280);
+                  } else if (el.clickAction?.type === 'note' && el.clickAction.value) {
+                    onTriggerNote?.(el.clickAction.value);
+                  } else if (el.clickAction?.type === 'link' && el.clickAction.value) {
+                    const rawUrl = el.clickAction.value.trim();
+                    if (/^https?:\/\//i.test(rawUrl)) {
+                      const a = document.createElement('a');
+                      a.href = rawUrl;
+                      a.target = '_blank';
+                      a.rel = 'noopener noreferrer';
+                      a.click();
+                    }
                   }
+                  return;
                 }
-                return;
-              }
-              if (brush.enabled) return;
-              e.stopPropagation();
-              if (dragRef.current?.moved) return;
-              if (selectedId === el.id) {
-                if (el.type === 'photo' || el.type === 'video') {
-                  cycleMediaStyle(el as MediaCanvasElement);
-                } else if (el.type === 'text') {
-                  setEditingTextId(el.id);
+                if (brush.enabled) return;
+                e.stopPropagation();
+                if (dragRef.current?.moved) return;
+                if (selectedId === el.id) {
+                  if (el.type === 'photo' || el.type === 'video') {
+                    cycleMediaStyle(el as MediaCanvasElement);
+                  } else if (el.type === 'text') {
+                    setEditingTextId(el.id);
+                  }
+                } else {
+                  onSelect(el.id);
                 }
-              } else {
-                onSelect(el.id);
-              }
-            }}
-            className={`absolute select-none ${
-              isEditable && !brush.enabled && !isFlipSnapshot
-                ? 'pointer-events-auto cursor-grab active:cursor-grabbing touch-none'
-                : !isFlipSnapshot && (hasVisitorAction || el.type === 'video')
-                ? 'pointer-events-auto cursor-pointer'
-                : 'pointer-events-none'
-            }`}
-            style={{
-              left: `${el.x}%`,
-              top: `${el.y}%`,
-              width: `${el.width}%`,
-              transform: `translate(-50%, -50%) rotate(${el.rotation}deg)`,
-              zIndex: isSelected ? 60 : 24 + (el.zIndex || 1),
-            }}
-          >
-            <div className={isPop ? 'animate-sticker-pop' : ''}>
-              <CanvasElementVisual
-                el={el}
-                allowUnpublishedMedia={allowUnpublishedMedia}
-                isEditable={isEditable}
-                isFlipSnapshot={isFlipSnapshot}
-                editingTextId={editingTextId}
-                editingCaptionId={editingCaptionId}
-                onChangeText={(val) => updateElementById(el.id, { content: val })}
-                onEndEditText={() => setEditingTextId(null)}
-                onChangeCaption={(val) => updateElementById(el.id, { caption: val })}
-                onStartEditCaption={() => setEditingCaptionId(el.id)}
-                onEndEditCaption={() => setEditingCaptionId(null)}
-              />
-            </div>
+              }}
+              className={`absolute select-none ${
+                isEditable && !brush.enabled && !isFlipSnapshot && animPhase !== 'exit'
+                  ? 'pointer-events-auto cursor-grab active:cursor-grabbing touch-none'
+                  : !isFlipSnapshot && animPhase !== 'exit' && (hasVisitorAction || el.type === 'video')
+                  ? 'pointer-events-auto cursor-pointer'
+                  : 'pointer-events-none'
+              }`}
+              style={{
+                left: `${el.x}%`,
+                top: `${el.y}%`,
+                width: `${el.width}%`,
+                transform: `translate(-50%, -50%) rotate(${el.rotation}deg)`,
+                zIndex: isSelected ? 60 : 24 + (el.zIndex || 1),
+              }}
+            >
+              {/* Layer 1: Enter / Exit Animation */}
+              <div
+                key={`anim-${animPhase}-${animToken}-${previewTick}`}
+                className={phaseClass}
+                style={phaseStyle}
+              >
+                {/* Layer 2: Continuous Loop Animation */}
+                <div className={`${loopClass} ${isPop ? 'animate-sticker-pop' : ''}`}>
+                  <CanvasElementVisual
+                    el={el}
+                    allowUnpublishedMedia={allowUnpublishedMedia}
+                    isEditable={isEditable}
+                    isFlipSnapshot={isFlipSnapshot}
+                    typewriterActive={useTypewriter}
+                    typewriterDurationMs={anim.durationMs}
+                    typewriterDelayMs={isPreviewing ? 0 : anim.delayMs}
+                    typewriterKey={`${animToken}-${previewTick}`}
+                    editingTextId={editingTextId}
+                    editingCaptionId={editingCaptionId}
+                    onChangeText={(val) => updateElementById(el.id, { content: val })}
+                    onEndEditText={() => setEditingTextId(null)}
+                    onChangeCaption={(val) => updateElementById(el.id, { caption: val })}
+                    onStartEditCaption={() => setEditingCaptionId(el.id)}
+                    onEndEditCaption={() => setEditingCaptionId(null)}
+                  />
+                </div>
+              </div>
 
-            {isSelected && (
-              <>
-                <div className="absolute -inset-1.5 rounded-[8px] border-2 border-[#D24937] pointer-events-none shadow-[0_0_0_1px_rgba(255,255,255,0.85)]" />
-                <button
-                  type="button"
-                  data-interactive="true"
-                  aria-label="Rotate element"
-                  onPointerDown={(e) => startElementDrag(e, el, 'rotate')}
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute -top-8 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-white text-[#162844] border border-[#162844]/25 shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing"
-                >
-                  <RotateCw className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  data-interactive="true"
-                  aria-label="Resize element"
-                  onPointerDown={(e) => startElementDrag(e, el, 'resize')}
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute -bottom-3 -right-3 w-6 h-6 rounded-full bg-[#D24937] text-white border-2 border-white shadow-md flex items-center justify-center cursor-nwse-resize"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                </button>
-              </>
-            )}
-          </div>
-        );
-      })}
+              {isSelected && animPhase !== 'exit' && (
+                <>
+                  <div className="absolute -inset-1.5 rounded-[8px] border-2 border-[#D24937] pointer-events-none shadow-[0_0_0_1px_rgba(255,255,255,0.85)]" />
+                  <button
+                    type="button"
+                    data-interactive="true"
+                    aria-label="Rotate element"
+                    onPointerDown={(e) => startElementDrag(e, el, 'rotate')}
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute -top-8 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-white text-[#162844] border border-[#162844]/25 shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing"
+                  >
+                    <RotateCw className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    data-interactive="true"
+                    aria-label="Resize element"
+                    onPointerDown={(e) => startElementDrag(e, el, 'resize')}
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute -bottom-3 -right-3 w-6 h-6 rounded-full bg-[#D24937] text-white border-2 border-white shadow-md flex items-center justify-center cursor-nwse-resize"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        })}
 
       {/* Floating Contextual Mini-Toolbar (outside camera scale distortion) */}
       {selectedElement && (
@@ -1039,6 +1262,21 @@ export const PageCanvasOverlay: React.FC<PageCanvasOverlayProps> = ({
             />
           )}
 
+          {/* Animation Panel Toggle */}
+          <button
+            type="button"
+            title="Atur animasi masuk, keluar & loop"
+            onClick={() => setAnimPanelOpen((v) => !v)}
+            className={`flex items-center gap-1 px-2.5 h-8 rounded-full font-mono text-[10px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              animPanelOpen
+                ? 'bg-[#F8D57E] text-[#162844]'
+                : 'bg-white/15 hover:bg-white/25 text-[#FBF7EE]'
+            }`}
+          >
+            <Wand2 className="w-3 h-3" />
+            <span>Anim</span>
+          </button>
+
           <button
             type="button"
             title="Bring to front"
@@ -1065,6 +1303,155 @@ export const PageCanvasOverlay: React.FC<PageCanvasOverlayProps> = ({
           </button>
         </div>
       )}
+
+      {/* Compact Popover Animation Customizer right above the mini-toolbar */}
+      {selectedElement && animPanelOpen && (() => {
+        const currIdx = elements.findIndex((item) => item.id === selectedElement.id);
+        const eff = resolveElementAnimation(selectedElement, Math.max(0, currIdx));
+        const inOptions = ANIM_IN_PRESETS.filter(
+          (p) => !p.textOnly || selectedElement.type === 'text'
+        );
+
+        return (
+          <div
+            data-interactive="true"
+            onClick={(e) => e.stopPropagation()}
+            className="fixed left-1/2 -translate-x-1/2 z-50 w-[min(340px,94vw)] rounded-2xl bg-[#12261c]/96 backdrop-blur-md border border-[#F8D57E]/30 shadow-[0_18px_48px_rgba(4,12,8,0.58)] p-3.5 text-[#FBF7EE] space-y-2.5 pointer-events-auto"
+            style={{ bottom: 'max(8.7rem, calc(env(safe-area-inset-bottom) + 7.9rem))' }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#F8D57E]">
+                Animasi Elemen
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => triggerElementPreview(selectedElement.id)}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F8D57E] text-[#162844] font-mono text-[9.5px] font-bold cursor-pointer hover:bg-[#fae29f]"
+                >
+                  <Play className="w-2.5 h-2.5" />
+                  <span>Putar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAnimPanelOpen(false)}
+                  aria-label="Tutup animasi"
+                  className="w-6 h-6 rounded-full hover:bg-white/14 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Masuk (Enter) */}
+            <div className="space-y-1">
+              <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#EEF6EF]/70">
+                Masuk (In)
+              </span>
+              <div className="flex items-center gap-1 flex-wrap">
+                {inOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateElementAnim(selectedElement, { in: opt.id })}
+                    className={`px-2 py-1 rounded-full font-mono text-[9.5px] cursor-pointer transition-colors ${
+                      eff.in === opt.id
+                        ? 'bg-[#F8D57E] text-[#162844] font-semibold'
+                        : 'bg-white/10 text-[#EEF6EF] hover:bg-white/20'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Keluar (Exit) */}
+            <div className="space-y-1">
+              <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#EEF6EF]/70">
+                Keluar (Out)
+              </span>
+              <div className="flex items-center gap-1 flex-wrap">
+                {ANIM_OUT_PRESETS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateElementAnim(selectedElement, { out: opt.id })}
+                    className={`px-2 py-1 rounded-full font-mono text-[9.5px] cursor-pointer transition-colors ${
+                      eff.out === opt.id
+                        ? 'bg-[#D24937] text-white font-semibold'
+                        : 'bg-white/10 text-[#EEF6EF] hover:bg-white/20'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Loop */}
+            <div className="space-y-1">
+              <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#EEF6EF]/70">
+                Loop (Terus-menerus)
+              </span>
+              <div className="flex items-center gap-1 flex-wrap">
+                {ANIM_LOOP_PRESETS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateElementAnim(selectedElement, { loop: opt.id })}
+                    className={`px-2 py-1 rounded-full font-mono text-[9.5px] cursor-pointer transition-colors ${
+                      eff.loop === opt.id
+                        ? 'bg-[#22C55E] text-[#0b2316] font-semibold'
+                        : 'bg-white/10 text-[#EEF6EF] hover:bg-white/20'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Timing Sliders */}
+            <div className="grid grid-cols-2 gap-3 pt-1 border-t border-white/12">
+              <label className="space-y-0.5">
+                <div className="flex justify-between font-mono text-[9px] text-[#EEF6EF]/75 tabular-nums">
+                  <span>Durasi</span>
+                  <span>{eff.durationMs}ms</span>
+                </div>
+                <input
+                  type="range"
+                  min={250}
+                  max={1600}
+                  step={50}
+                  value={eff.durationMs}
+                  onChange={(e) =>
+                    updateElementAnim(selectedElement, { durationMs: Number(e.target.value) })
+                  }
+                  className="w-full accent-[#F8D57E]"
+                />
+              </label>
+              <label className="space-y-0.5">
+                <div className="flex justify-between font-mono text-[9px] text-[#EEF6EF]/75 tabular-nums">
+                  <span>Delay</span>
+                  <span>{eff.delayMs}ms</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1500}
+                  step={50}
+                  value={eff.delayMs}
+                  onChange={(e) =>
+                    updateElementAnim(selectedElement, { delayMs: Number(e.target.value) })
+                  }
+                  className="w-full accent-[#F8D57E]"
+                />
+              </label>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

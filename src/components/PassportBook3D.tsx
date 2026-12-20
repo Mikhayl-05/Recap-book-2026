@@ -13,6 +13,7 @@ import { SummaryLeftPage, ExitStampRightPage } from './pages/SummaryExitSpread';
 import { BlankNotesSheet, CustomPageSheet } from './pages/CustomPageSheet';
 import {
   ActiveBrushConfig,
+  CanvasAnimPhase,
   CanvasElementVisual,
   PageCanvasOverlay,
 } from './PageCanvasOverlay';
@@ -97,6 +98,7 @@ interface PassportBook3DProps {
   onUpdateCanvasPage: (pageKey: string, next: PageCanvasData) => void;
   onTriggerNote: (text: string) => void;
   onTriggerConfetti: (clientX: number, clientY: number) => void;
+  onFlipStart?: (direction: 'next' | 'prev') => void;
 }
 
 interface FlipTransitionState {
@@ -148,6 +150,7 @@ export const PassportBook3D: React.FC<PassportBook3DProps> = React.memo(
     onUpdateCanvasPage,
     onTriggerNote,
     onTriggerConfetti,
+    onFlipStart,
   }) => {
     const customPages = data.customPages || [];
     const totalSpreads = getTotalSpreads(customPages.length);
@@ -155,38 +158,116 @@ export const PassportBook3D: React.FC<PassportBook3DProps> = React.memo(
     const [baseScale, setBaseScale] = useState(1);
     const [restIdx, setRestIdx] = useState(spread);
     const [flip, setFlip] = useState<FlipTransitionState | null>(null);
+    const [animPhase, setAnimPhase] = useState<CanvasAnimPhase>('enter');
+    const [animToken, setAnimToken] = useState(1);
+
     const flipTokenRef = useRef(0);
     const safetyTimerRef = useRef<number | null>(null);
+    const exitTimerRef = useRef<number | null>(null);
+    const settleIdleTimerRef = useRef<number | null>(null);
+    const onFlipStartRef = useRef(onFlipStart);
+    onFlipStartRef.current = onFlipStart;
 
-    // Trigger single realistic 3D page curl transition on spread change
-    useEffect(() => {
-      const clampedTarget = Math.max(0, Math.min(totalSpreads, spread));
-      if (clampedTarget === restIdx && !flip) return;
-      if (flip && flip.toIdx === clampedTarget) return;
+    const getSpreadHasAnimatedContent = (idx: number): boolean => {
+      const keys: string[] = [];
+      if (idx === 0) keys.push('cover-front');
+      else if (idx >= totalSpreads) keys.push('cover-back');
+      else if (idx === 1) keys.push('page-profile', 'page-stamps');
+      else if (idx === 2) keys.push('page-highlight-l', 'page-highlight-r');
+      else if (idx === 3) keys.push('page-milestones-l', 'page-milestones-r');
+      else if (idx === 4) keys.push('page-rhythm-l', 'page-rhythm-r');
+      else if (idx === 5) {
+        keys.push('page-summary');
+        keys.push(customPages[0] ? `cp-${customPages[0].id}` : 'page-closing');
+      } else {
+        const pairStart = (idx - 5) * 2;
+        if (customPages[pairStart - 1]) keys.push(`cp-${customPages[pairStart - 1].id}`);
+        if (customPages[pairStart]) keys.push(`cp-${customPages[pairStart].id}`);
+        else keys.push('page-closing');
+      }
+      return keys.some((k) => {
+        const c = data.canvasPages?.[k];
+        return Boolean((c?.elements?.length || 0) > 0 || (c?.strokes?.length || 0) > 0);
+      });
+    };
 
-      const fromIdx = flip ? flip.toIdx : restIdx;
-      if (fromIdx === clampedTarget) return;
-
-      const direction = clampedTarget > fromIdx ? 'next' : 'prev';
+    const startFlipNow = (fromIdx: number, toIdx: number) => {
+      const direction: 'next' | 'prev' = toIdx > fromIdx ? 'next' : 'prev';
       const token = ++flipTokenRef.current;
-
       if (safetyTimerRef.current) window.clearTimeout(safetyTimerRef.current);
-      setFlip({ direction, fromIdx, toIdx: clampedTarget, token });
+      setAnimPhase('hidden');
+      setFlip({ direction, fromIdx, toIdx, token });
+      onFlipStartRef.current?.(direction);
 
       safetyTimerRef.current = window.setTimeout(() => {
         setFlip((curr) => {
           if (curr?.token === token) {
-            setRestIdx(clampedTarget);
+            setRestIdx(toIdx);
+            setAnimToken((t) => t + 1);
+            setAnimPhase('enter');
             return null;
           }
           return curr;
         });
       }, 720);
-    }, [spread, totalSpreads, restIdx, flip]);
+    };
+
+    // Choreograph clean 2-phase transitions:
+    // 1) Elements play custom EXIT animation while page rests flat
+    // 2) Bare 3D paper leaf turns smoothly (zero sticker glitch/clipping!)
+    // 3) Once settled, newly opened spread elements play custom ENTER (+ Loop)!
+    useEffect(() => {
+      const clampedTarget = Math.max(0, Math.min(totalSpreads, spread));
+      if (clampedTarget === restIdx && !flip) return;
+      if (flip && flip.toIdx === clampedTarget) return;
+
+      if (exitTimerRef.current) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+      if (settleIdleTimerRef.current) {
+        window.clearTimeout(settleIdleTimerRef.current);
+        settleIdleTimerRef.current = null;
+      }
+
+      // If already mid-flip, jump cleanly right away
+      if (flip) {
+        startFlipNow(flip.toIdx, clampedTarget);
+        return;
+      }
+
+      const hasContent = getSpreadHasAnimatedContent(restIdx);
+      if (!hasContent) {
+        startFlipNow(restIdx, clampedTarget);
+        return;
+      }
+
+      // Play snappy exit animations first, THEN flip the clean sheet!
+      setAnimPhase('exit');
+      exitTimerRef.current = window.setTimeout(() => {
+        exitTimerRef.current = null;
+        startFlipNow(restIdx, clampedTarget);
+      }, 310);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [spread, totalSpreads]);
+
+    // After enter animation plays out, settle cleanly into idle (keeping loops running)
+    useEffect(() => {
+      if (animPhase !== 'enter') return;
+      if (settleIdleTimerRef.current) window.clearTimeout(settleIdleTimerRef.current);
+      settleIdleTimerRef.current = window.setTimeout(() => {
+        setAnimPhase((curr) => (curr === 'enter' ? 'idle' : curr));
+      }, 1750);
+      return () => {
+        if (settleIdleTimerRef.current) window.clearTimeout(settleIdleTimerRef.current);
+      };
+    }, [animPhase, animToken]);
 
     useEffect(() => {
       return () => {
         if (safetyTimerRef.current) window.clearTimeout(safetyTimerRef.current);
+        if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
+        if (settleIdleTimerRef.current) window.clearTimeout(settleIdleTimerRef.current);
       };
     }, []);
 
@@ -195,6 +276,8 @@ export const PassportBook3D: React.FC<PassportBook3DProps> = React.memo(
       setFlip((curr) => {
         if (curr?.token === token) {
           setRestIdx(toIdx);
+          setAnimToken((t) => t + 1);
+          setAnimPhase('enter');
           return null;
         }
         return curr;
@@ -578,7 +661,7 @@ export const PassportBook3D: React.FC<PassportBook3DProps> = React.memo(
             />
           )}
 
-          {/* Freeform elements & vector SVG doodles — rendered on BOTH static AND flipping leaves! */}
+          {/* Freeform elements & vector SVG doodles — cleanly hidden while paper flips, then animated IN once settled! */}
           <PageCanvasOverlay
             pageKey={page.key}
             canvasData={pageCanvas}
@@ -591,6 +674,8 @@ export const PassportBook3D: React.FC<PassportBook3DProps> = React.memo(
             pageHeight={PAGE_H}
             allowUnpublishedMedia={allowUnpublishedMedia}
             isFlipSnapshot={isFlipSnapshot}
+            animPhase={isFlipSnapshot || flip ? 'hidden' : animPhase}
+            animToken={animToken}
             onTriggerNote={onTriggerNote}
             onTriggerConfetti={onTriggerConfetti}
           />
@@ -669,11 +754,11 @@ export const PassportBook3D: React.FC<PassportBook3DProps> = React.memo(
                   }}
                 />
 
-                {/* Persistent Overhang Layer — ALL out-of-bounds stickers from other pages stay visible even when closed! */}
-                {persistentOverhangs.length > 0 && (
+                {/* Persistent Overhang Layer — stays subtly visible when settled, neatly hides during page exit/flip */}
+                {persistentOverhangs.length > 0 && !flip && animPhase !== 'exit' && (
                   <div
-                    className="absolute inset-0 pointer-events-none overflow-visible"
-                    style={{ zIndex: 2 }}
+                    className="absolute inset-0 pointer-events-none overflow-visible anim-in-fade"
+                    style={{ zIndex: 2, animationDuration: '360ms' }}
                   >
                     {persistentOverhangs.map(({ pageKey, spreadIdx, side, el }) => {
                       // When front cover is closed, project left-page overhangs mirrored so they stick out past the closed book too

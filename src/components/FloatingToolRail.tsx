@@ -19,7 +19,10 @@ import {
   BrushStyle,
   PagePattern,
   PageStyleOverride,
+  StrokeAnimIn,
+  StrokeAnimOut,
 } from '../types/passport';
+import { STROKE_IN_PRESETS, STROKE_OUT_PRESETS } from '../utils/animationPresets';
 import { ActiveBrushConfig } from './PageCanvasOverlay';
 
 interface FloatingToolRailProps {
@@ -40,6 +43,7 @@ interface FloatingToolRailProps {
   onDeleteCurrentCustomPage: () => void;
   onOpenCoverModal: () => void;
   isUploadingMedia: boolean;
+  onApplyStrokeAnimToPage?: (inAnim: StrokeAnimIn, outAnim: StrokeAnimOut) => void;
 }
 
 const BRUSH_COLORS = ['#162844', '#D93829', '#F8D57E', '#22C55E', '#38BDF8', '#FFFFFF', '#111827'];
@@ -81,6 +85,7 @@ export const FloatingToolRail: React.FC<FloatingToolRailProps> = ({
   onDeleteCurrentCustomPage,
   onOpenCoverModal,
   isUploadingMedia,
+  onApplyStrokeAnimToPage,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [popover, setPopover] = useState<OpenPopover>(null);
@@ -494,6 +499,58 @@ export const FloatingToolRail: React.FC<FloatingToolRailProps> = ({
               aria-label="Brush thickness"
               className="w-20 accent-[#F8D57E]"
             />
+          </div>
+
+          {/* Stroke Animation Controls (Trail/Fade/Pop/Zoom/Langsung) */}
+          <div className="flex items-center gap-1.5 w-full justify-center flex-wrap pt-1 border-t border-white/12">
+            <span className="font-mono text-[9px] uppercase tracking-[0.08em] text-[#EEF6EF]/65 mr-0.5">
+              Masuk:
+            </span>
+            {STROKE_IN_PRESETS.map((opt) => {
+              const active = (brush.strokeAnimIn || 'draw') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    const outVal = brush.strokeAnimOut || 'undraw';
+                    onBrushChange({ ...brush, strokeAnimIn: opt.id });
+                    onApplyStrokeAnimToPage?.(opt.id, outVal);
+                  }}
+                  className={`px-2 py-0.5 rounded-full font-mono text-[9px] cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#F8D57E] text-[#162844] font-semibold'
+                      : 'bg-white/10 text-[#EEF6EF] hover:bg-white/20'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+            <span className="font-mono text-[9px] uppercase tracking-[0.08em] text-[#EEF6EF]/65 ml-1 mr-0.5">
+              Keluar:
+            </span>
+            {STROKE_OUT_PRESETS.map((opt) => {
+              const active = (brush.strokeAnimOut || 'undraw') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    const inVal = brush.strokeAnimIn || 'draw';
+                    onBrushChange({ ...brush, strokeAnimOut: opt.id });
+                    onApplyStrokeAnimToPage?.(inVal, opt.id);
+                  }}
+                  className={`px-2 py-0.5 rounded-full font-mono text-[9px] cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#D24937] text-white font-semibold'
+                      : 'bg-white/10 text-[#EEF6EF] hover:bg-white/20'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

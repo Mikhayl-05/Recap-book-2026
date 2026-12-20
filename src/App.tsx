@@ -19,6 +19,8 @@ import {
   PageStyleOverride,
   PassportData,
   StatCanvasElement,
+  StrokeAnimIn,
+  StrokeAnimOut,
   TextCanvasElement,
 } from './types/passport';
 import { decodeShareHash } from './utils/exportUtils';
@@ -353,34 +355,27 @@ export default function App() {
 
   const handleNext = useCallback(() => {
     setSelectedElementId(null);
-    setSpread((s) => {
-      if (s >= totalSpreads) return s;
-      playPageFlipSound('next', isMuted);
-      return Math.min(totalSpreads, s + 1);
-    });
-  }, [totalSpreads, isMuted]);
+    setSpread((s) => (s >= totalSpreads ? s : Math.min(totalSpreads, s + 1)));
+  }, [totalSpreads]);
 
   const handlePrev = useCallback(() => {
     setSelectedElementId(null);
-    setSpread((s) => {
-      if (s <= 0) return s;
-      playPageFlipSound('prev', isMuted);
-      return Math.max(0, s - 1);
-    });
-  }, [isMuted]);
+    setSpread((s) => (s <= 0 ? s : Math.max(0, s - 1)));
+  }, []);
 
   const handleJumpSpread = useCallback(
     (targetSpread: number) => {
       setSelectedElementId(null);
-      const clamped = Math.max(0, Math.min(totalSpreads, targetSpread));
-      setSpread((s) => {
-        if (clamped !== s) {
-          playPageFlipSound(clamped > s ? 'next' : 'prev', isMuted);
-        }
-        return clamped;
-      });
+      setSpread(Math.max(0, Math.min(totalSpreads, targetSpread)));
     },
-    [totalSpreads, isMuted]
+    [totalSpreads]
+  );
+
+  const handleFlipStart = useCallback(
+    (direction: 'next' | 'prev') => {
+      playPageFlipSound(direction, isMuted);
+    },
+    [isMuted]
   );
 
   const handleResetCamera = useCallback(() => {
@@ -713,6 +708,26 @@ export default function App() {
     [data.canvasPages, activeCanvasPageKey, updateCanvasPage]
   );
 
+  const handleApplyStrokeAnimToPage = useCallback(
+    (inAnim: StrokeAnimIn, outAnim: StrokeAnimOut) => {
+      const existing = data.canvasPages?.[activeCanvasPageKey] || { elements: [], strokes: [] };
+      const nextDefault = {
+        in: inAnim,
+        out: outAnim,
+        durationMs: existing.defaultStrokeAnim?.durationMs || 720,
+      };
+      updateCanvasPage(activeCanvasPageKey, {
+        ...existing,
+        defaultStrokeAnim: nextDefault,
+        strokes: existing.strokes.map((st) => ({
+          ...st,
+          animation: { ...nextDefault },
+        })),
+      });
+    },
+    [data.canvasPages, activeCanvasPageKey, updateCanvasPage]
+  );
+
   const handleAddCustomPage = useCallback(() => {
     const nextIdx = (data.customPages || []).length;
     const newPage = createCustomPage('journal', nextIdx + 1);
@@ -721,10 +736,9 @@ export default function App() {
       customPages: [...(prev.customPages || []), newPage],
     }));
     const targetSpread = 5 + Math.floor((nextIdx + 1) / 2);
-    playPageFlipSound('next', isMuted);
     setSpread(targetSpread);
     showToast('Halaman baru ditambahkan!');
-  }, [data.customPages, isMuted, showToast]);
+  }, [data.customPages, showToast]);
 
   const isCurrentCustomPage = activeCanvasPageKey.startsWith('cp-');
   const handleDeleteCurrentCustomPage = useCallback(() => {
@@ -829,6 +843,7 @@ export default function App() {
             onUpdateCanvasPage={updateCanvasPage}
             onTriggerNote={(text) => setActiveNote(text)}
             onTriggerConfetti={handleTriggerConfetti}
+            onFlipStart={handleFlipStart}
           />
         </div>
       </InlineEditProvider>
@@ -956,6 +971,7 @@ export default function App() {
           onDeleteCurrentCustomPage={handleDeleteCurrentCustomPage}
           onOpenCoverModal={() => setCoverModalOpen(true)}
           isUploadingMedia={isUploadingMedia}
+          onApplyStrokeAnimToPage={handleApplyStrokeAnimToPage}
         />
       )}
 
