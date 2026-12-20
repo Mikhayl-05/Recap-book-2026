@@ -1,5 +1,6 @@
 import React from 'react';
 import { PassportData, MilestoneItem } from '../../types/passport';
+import { EditableText, useInlineEdit } from '../InlineEditContext';
 
 interface MilestonesProps {
   data: PassportData;
@@ -7,6 +8,19 @@ interface MilestonesProps {
 }
 
 const PostageStampCard: React.FC<{ item: MilestoneItem; tilt: number }> = ({ item, tilt }) => {
+  const { patchData } = useInlineEdit();
+  const updateItem = (field: keyof MilestoneItem, value: string) => {
+    patchData((prev) => ({
+      ...prev,
+      milestones: {
+        ...prev.milestones,
+        items: prev.milestones.items.map((m) =>
+          m.id === item.id ? { ...m, [field]: value } : m
+        ),
+      },
+    }));
+  };
+
   return (
     <div
       className="relative flex items-center gap-3.5 bg-[#FFFDF8] p-2.5 pr-3.5 border border-[#162844]/12 shadow-[0_3px_9px_rgba(22,28,36,0.1)]"
@@ -23,7 +37,11 @@ const PostageStampCard: React.FC<{ item: MilestoneItem; tilt: number }> = ({ ite
       >
         <div className="w-full flex items-center justify-between font-mono text-[8px] opacity-90">
           <span>{item.tag.slice(0, 4)}</span>
-          <span className="font-semibold">{item.stampValue}</span>
+          <EditableText
+            value={item.stampValue}
+            onSave={(v) => updateItem('stampValue', v)}
+            className="font-semibold text-right"
+          />
         </div>
         <div className="w-7 h-7 rounded-full border border-white/55 flex items-center justify-center font-serif italic text-[11px]">
           {item.date.split(' ')[0]}
@@ -36,16 +54,27 @@ const PostageStampCard: React.FC<{ item: MilestoneItem; tilt: number }> = ({ ite
       {/* Text content */}
       <div className="flex-1 min-w-0 space-y-1">
         <div className="flex items-center justify-between gap-2 font-mono text-[9px] text-[#162844]/60">
-          <span>{item.date}</span>
+          <EditableText value={item.date} onSave={(v) => updateItem('date', v)} />
           <span>·</span>
-          <span className="uppercase tracking-[0.12em] truncate">{item.tag}</span>
+          <EditableText
+            value={item.tag}
+            onSave={(v) => updateItem('tag', v)}
+            className="uppercase tracking-[0.12em] truncate text-right"
+          />
         </div>
-        <h4 className="font-display font-bold text-[14.5px] text-[#162844] leading-tight">
-          {item.title}
-        </h4>
-        <p className="font-serif text-[11.5px] leading-[1.4] text-[#324052] line-clamp-2">
-          {item.note}
-        </p>
+        <EditableText
+          as="h4"
+          value={item.title}
+          onSave={(v) => updateItem('title', v)}
+          className="font-display font-bold text-[14.5px] text-[#162844] leading-tight block"
+        />
+        <EditableText
+          as="p"
+          multiline
+          value={item.note}
+          onSave={(v) => updateItem('note', v)}
+          className="font-serif text-[11.5px] leading-[1.4] text-[#324052] line-clamp-2 block"
+        />
       </div>
 
       {/* Wavy postal cancellation ink line */}
@@ -66,8 +95,15 @@ const PostageStampCard: React.FC<{ item: MilestoneItem; tilt: number }> = ({ ite
 };
 
 export const MilestonesLeftPage: React.FC<MilestonesProps> = ({ data, isMobile = false }) => {
+  const { patchData } = useInlineEdit();
   const { milestones } = data;
   const leftItems = milestones.items.slice(0, 3);
+  const setField = (field: keyof PassportData['milestones'], value: string) => {
+    patchData((prev) => ({
+      ...prev,
+      milestones: { ...prev.milestones, [field]: value },
+    }));
+  };
 
   return (
     <div
@@ -91,13 +127,24 @@ export const MilestonesLeftPage: React.FC<MilestonesProps> = ({ data, isMobile =
       <div className={`relative z-10 h-full flex flex-col justify-between p-7 ${isMobile ? 'px-6' : 'pl-8 pr-10'}`}>
         {/* Header */}
         <div className="space-y-1 border-b border-[#162844]/15 pb-3">
-          <p className="font-mono text-[9.5px] tracking-[0.18em] text-[#A63A2B] uppercase">
-            {milestones.eyebrow}
-          </p>
-          <h2 className="font-serif font-semibold text-[25px] leading-[1.08] text-[#162844]">
-            {milestones.title}
-          </h2>
-          <p className="font-display text-[12px] text-[#3B495C]">{milestones.subtitle}</p>
+          <EditableText
+            as="p"
+            value={milestones.eyebrow}
+            onSave={(v) => setField('eyebrow', v)}
+            className="font-mono text-[9.5px] tracking-[0.18em] text-[#A63A2B] uppercase block"
+          />
+          <EditableText
+            as="h2"
+            value={milestones.title}
+            onSave={(v) => setField('title', v)}
+            className="font-serif font-semibold text-[25px] leading-[1.08] text-[#162844] block"
+          />
+          <EditableText
+            as="p"
+            value={milestones.subtitle}
+            onSave={(v) => setField('subtitle', v)}
+            className="font-display text-[12px] text-[#3B495C] block"
+          />
         </div>
 
         {/* Dashed journey line with 3 perforated postage stamp milestones */}
@@ -132,8 +179,15 @@ export const MilestonesLeftPage: React.FC<MilestonesProps> = ({ data, isMobile =
 };
 
 export const MilestonesRightPage: React.FC<MilestonesProps> = ({ data, isMobile = false }) => {
+  const { patchData } = useInlineEdit();
   const { milestones } = data;
   const rightItems = milestones.items.slice(3, 5);
+  const setField = (field: keyof PassportData['milestones'], value: string) => {
+    patchData((prev) => ({
+      ...prev,
+      milestones: { ...prev.milestones, [field]: value },
+    }));
+  };
 
   return (
     <div
@@ -196,21 +250,33 @@ export const MilestonesRightPage: React.FC<MilestonesProps> = ({ data, isMobile 
 
         {/* Fun die-cut comparison badge */}
         <div className="relative mt-auto mb-2 p-4 bg-[#162844] text-[#FBF7EE] rounded-[10px] shadow-[0_8px_18px_rgba(22,40,68,0.2)] flex items-center gap-4 border border-[#E2C173]/30">
-          <div className="w-[74px] h-[74px] shrink-0 rounded-full border-2 border-dashed border-[#E2C173] flex flex-col items-center justify-center rotate-[-6deg]">
-            <span className="font-serif font-bold text-[28px] leading-none text-[#E2C173] tabular-nums">
-              {milestones.comparisonValue}
-            </span>
+          <div className="w-[74px] h-[74px] shrink-0 rounded-full border-2 border-dashed border-[#E2C173] flex flex-col items-center justify-center rotate-[-6deg] px-1">
+            <EditableText
+              value={milestones.comparisonValue}
+              onSave={(v) => setField('comparisonValue', v)}
+              className="font-serif font-bold text-[28px] leading-none text-[#E2C173] tabular-nums text-center"
+            />
           </div>
-          <div className="min-w-0 space-y-1">
-            <p className="font-mono text-[9px] tracking-[0.18em] uppercase text-[#E2C173]">
-              {milestones.comparisonKicker}
-            </p>
-            <h4 className="font-display font-bold text-[15px] leading-snug">
-              {milestones.comparisonHeadline}
-            </h4>
-            <p className="font-display text-[11px] leading-[1.4] opacity-80">
-              {milestones.comparisonDetail}
-            </p>
+          <div className="min-w-0 space-y-1 flex-1">
+            <EditableText
+              as="p"
+              value={milestones.comparisonKicker}
+              onSave={(v) => setField('comparisonKicker', v)}
+              className="font-mono text-[9px] tracking-[0.18em] uppercase text-[#E2C173] block"
+            />
+            <EditableText
+              as="h4"
+              value={milestones.comparisonHeadline}
+              onSave={(v) => setField('comparisonHeadline', v)}
+              className="font-display font-bold text-[15px] leading-snug block"
+            />
+            <EditableText
+              as="p"
+              multiline
+              value={milestones.comparisonDetail}
+              onSave={(v) => setField('comparisonDetail', v)}
+              className="font-display text-[11px] leading-[1.4] opacity-80 block"
+            />
           </div>
         </div>
 

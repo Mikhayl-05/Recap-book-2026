@@ -1,6 +1,104 @@
 export type FoilFinish = 'gold' | 'silver' | 'copper';
 export type CustomPageTemplate = 'journal' | 'photo' | 'checklist' | 'stat';
 
+export type PhotoStyleMode = 'plain' | 'sticker' | 'polaroid';
+export type BrushStyle = 'pen' | 'marker' | 'highlighter' | 'dashed' | 'neon';
+export type PagePattern = 'none' | 'lined' | 'grid' | 'dots' | 'blueprint';
+export type CanvasFontFamily = 'display' | 'serif' | 'mono' | 'hand';
+export type TextBgStyle = 'none' | 'pill' | 'tape' | 'outline';
+
+export type ClickActionType = 'none' | 'note' | 'confetti' | 'link';
+
+export interface CanvasClickAction {
+  type: ClickActionType;
+  value?: string;
+}
+
+export interface BaseCanvasElement {
+  id: string;
+  type: 'photo' | 'video' | 'text' | 'stat' | 'badge';
+  x: number; // % relative to page width (can exceed 0..100 to overhang past notebook edges!)
+  y: number; // % relative to page height (can exceed 0..100)
+  width: number; // % relative to page width (e.g., 38)
+  rotation: number; // degrees
+  zIndex: number;
+  clickAction?: CanvasClickAction;
+}
+
+export interface MediaCanvasElement extends BaseCanvasElement {
+  type: 'photo' | 'video';
+  mediaId: string;
+  src?: string; // local object/data URL or fallback bundled asset URL
+  aspectRatio: number;
+  styleMode: PhotoStyleMode;
+  caption: string;
+  tapeColor: string;
+  hasTransparency?: boolean;
+  muted?: boolean;
+  isCloudSynced?: boolean;
+}
+
+export interface TextCanvasElement extends BaseCanvasElement {
+  type: 'text';
+  content: string;
+  fontFamily: CanvasFontFamily;
+  fontSize: number; // base px inside 430x580 page
+  color: string;
+  bgStyle: TextBgStyle;
+  bgColor: string;
+  bold: boolean;
+  italic: boolean;
+  align: 'left' | 'center' | 'right';
+}
+
+export interface StatCanvasElement extends BaseCanvasElement {
+  type: 'stat';
+  value: string;
+  label: string;
+  bgColor: string;
+  textColor: string;
+  accentColor: string;
+}
+
+export interface BadgeCanvasElement extends BaseCanvasElement {
+  type: 'badge';
+  label: string;
+  sublabel?: string;
+  bgColor: string;
+  textColor: string;
+  variant: 'pill' | 'stamp' | 'tape';
+}
+
+export type CanvasElement =
+  | MediaCanvasElement
+  | TextCanvasElement
+  | StatCanvasElement
+  | BadgeCanvasElement;
+
+export interface DoodlePoint {
+  x: number; // 0..100% of page width
+  y: number; // 0..100% of page height
+}
+
+export interface DoodleStroke {
+  id: string;
+  points: DoodlePoint[];
+  color: string;
+  width: number; // px in 430x580 coordinate space
+  brush: BrushStyle;
+}
+
+export interface PageStyleOverride {
+  paperColor?: string;
+  pattern?: PagePattern;
+}
+
+export interface PageCanvasData {
+  elements: CanvasElement[];
+  strokes: DoodleStroke[];
+  override?: PageStyleOverride;
+}
+
 export interface CustomPage {
   id: string;
   eyebrow: string;
@@ -154,5 +252,6 @@ export interface PassportData {
     nextYearNote: string;
   };
   customPages: CustomPage[];
+  canvasPages?: Record<string, PageCanvasData>;
   colors: PassportThemeColors;
 }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { CustomPage } from '../../types/passport';
+import { EditableText, useInlineEdit } from '../InlineEditContext';
 
 interface CustomPageSheetProps {
   page: CustomPage;
@@ -15,7 +16,17 @@ export const CustomPageSheet: React.FC<CustomPageSheetProps> = ({
   side,
   isMobile = false,
 }) => {
+  const { patchData } = useInlineEdit();
   const [imgErr, setImgErr] = useState(false);
+
+  const setField = (field: keyof CustomPage, value: string) => {
+    patchData((prev) => ({
+      ...prev,
+      customPages: (prev.customPages || []).map((cp) =>
+        cp.id === page.id ? { ...cp, [field]: value } : cp
+      ),
+    }));
+  };
 
   const cornerClass = isMobile
     ? 'rounded-r-[14px] rounded-l-[4px]'
@@ -110,27 +121,43 @@ export const CustomPageSheet: React.FC<CustomPageSheetProps> = ({
         {/* Header */}
         <div className="space-y-1 border-b border-current/16 pb-3">
           <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] tracking-[0.18em] uppercase opacity-75">
-            <span className="truncate">{page.eyebrow}</span>
+            <EditableText
+              value={page.eyebrow}
+              onSave={(v) => setField('eyebrow', v)}
+              className="truncate"
+            />
             <span className="shrink-0 tabular-nums">
               {String(pageNumber).padStart(2, '0')}
             </span>
           </div>
-          <h2 className="font-serif font-semibold text-[26px] leading-[1.08] break-words">
-            {page.title || 'Untitled Page'}
-          </h2>
+          <EditableText
+            as="h2"
+            value={page.title || 'Untitled Page'}
+            onSave={(v) => setField('title', v)}
+            className="font-serif font-semibold text-[26px] leading-[1.08] break-words block"
+          />
         </div>
 
         {/* Body tailored by template */}
         {page.template === 'journal' && (
           <div className="flex-1 flex flex-col justify-start py-4 space-y-5 overflow-hidden">
-            <p className="font-display text-[13.5px] leading-[1.85] opacity-90 whitespace-pre-wrap break-words">
-              {page.body}
-            </p>
+            <EditableText
+              as="p"
+              multiline
+              value={page.body}
+              onSave={(v) => setField('body', v)}
+              className="font-display text-[13.5px] leading-[1.85] opacity-90 whitespace-pre-wrap break-words block"
+            />
             {page.quote.trim() && (
               <blockquote className="mt-auto border-t border-b border-current/18 py-3">
-                <p className="font-serif italic text-[16px] leading-[1.4]" style={{ color: page.accentColor }}>
-                  “{page.quote}”
-                </p>
+                <EditableText
+                  as="p"
+                  multiline
+                  value={page.quote}
+                  onSave={(v) => setField('quote', v)}
+                  className="font-serif italic text-[16px] leading-[1.4] block"
+                  style={{ color: page.accentColor }}
+                />
               </blockquote>
             )}
           </div>
@@ -161,23 +188,34 @@ export const CustomPageSheet: React.FC<CustomPageSheetProps> = ({
                 )}
               </div>
               {page.photoCaption && (
-                <p className="font-serif italic text-[11px] text-[#243245] text-center mt-1.5 truncate">
-                  {page.photoCaption}
-                </p>
+                <EditableText
+                  as="p"
+                  value={page.photoCaption}
+                  onSave={(v) => setField('photoCaption', v)}
+                  className="font-serif italic text-[11px] text-[#243245] text-center mt-1.5 truncate block"
+                />
               )}
             </div>
-            <p className="font-display text-[12.5px] leading-[1.58] opacity-88 break-words pr-12">
-              {page.body}
-            </p>
+            <EditableText
+              as="p"
+              multiline
+              value={page.body}
+              onSave={(v) => setField('body', v)}
+              className="font-display text-[12.5px] leading-[1.58] opacity-88 break-words pr-12 block"
+            />
           </div>
         )}
 
         {page.template === 'checklist' && (
           <div className="flex-1 flex flex-col justify-start py-4 space-y-4 overflow-hidden">
             {page.body && (
-              <p className="font-display text-[12.5px] leading-relaxed opacity-82">
-                {page.body}
-              </p>
+              <EditableText
+                as="p"
+                multiline
+                value={page.body}
+                onSave={(v) => setField('body', v)}
+                className="font-display text-[12.5px] leading-relaxed opacity-82 block"
+              />
             )}
             <ul className="space-y-3">
               {(page.checklist || []).slice(0, 7).map((item, idx) => (
@@ -191,7 +229,25 @@ export const CustomPageSheet: React.FC<CustomPageSheetProps> = ({
                   >
                     {idx + 1}
                   </span>
-                  <span className="font-display break-words">{item}</span>
+                  <EditableText
+                    value={item}
+                    onSave={(v) =>
+                      patchData((prev) => ({
+                        ...prev,
+                        customPages: (prev.customPages || []).map((cp) =>
+                          cp.id === page.id
+                            ? {
+                                ...cp,
+                                checklist: (cp.checklist || []).map((line, i) =>
+                                  i === idx ? v : line
+                                ),
+                              }
+                            : cp
+                        ),
+                      }))
+                    }
+                    className="font-display break-words flex-1"
+                  />
                 </li>
               ))}
             </ul>
@@ -200,23 +256,35 @@ export const CustomPageSheet: React.FC<CustomPageSheetProps> = ({
 
         {page.template === 'stat' && (
           <div className="flex-1 flex flex-col justify-center gap-3 py-2 overflow-hidden">
-            <div
-              className="font-serif font-bold text-[86px] leading-[0.9] tracking-[-0.03em] tabular-nums break-words"
+            <EditableText
+              as="div"
+              value={page.bigStat || '00'}
+              onSave={(v) => setField('bigStat', v)}
+              className="font-serif font-bold text-[86px] leading-[0.9] tracking-[-0.03em] tabular-nums break-words block"
               style={{ color: page.accentColor }}
-            >
-              {page.bigStat || '00'}
-            </div>
-            <p className="font-display font-semibold text-[21px] leading-snug">
-              {page.bigStatLabel}
-            </p>
+            />
+            <EditableText
+              as="p"
+              value={page.bigStatLabel}
+              onSave={(v) => setField('bigStatLabel', v)}
+              className="font-display font-semibold text-[21px] leading-snug block"
+            />
             <div className="h-px w-14 bg-current/30 my-1" />
-            <p className="font-display text-[13px] leading-[1.6] opacity-88 max-w-[300px]">
-              {page.body}
-            </p>
+            <EditableText
+              as="p"
+              multiline
+              value={page.body}
+              onSave={(v) => setField('body', v)}
+              className="font-display text-[13px] leading-[1.6] opacity-88 max-w-[300px] block"
+            />
             {page.quote.trim() && (
-              <p className="font-serif italic text-[14px] opacity-82 pt-2 pr-14">
-                “{page.quote}”
-              </p>
+              <EditableText
+                as="p"
+                multiline
+                value={page.quote}
+                onSave={(v) => setField('quote', v)}
+                className="font-serif italic text-[14px] opacity-82 pt-2 pr-14 block"
+              />
             )}
           </div>
         )}

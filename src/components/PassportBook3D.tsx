@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { PassportData } from '../types/passport';
+import {
+  CanvasElement,
+  PageCanvasData,
+  PassportData,
+} from '../types/passport';
 import { FrontCover, BackCover } from './pages/CoverPage';
 import { ProfileLeftPage, MonthlyStampsRightPage } from './pages/ProfileStampSpread';
 import { HighlightLeftPage, HighlightRightPage } from './pages/HighlightSpread';
@@ -7,14 +11,16 @@ import { MilestonesLeftPage, MilestonesRightPage } from './pages/MilestonesSprea
 import { RhythmLeftPage, RhythmRightPage } from './pages/RhythmSpread';
 import { SummaryLeftPage, ExitStampRightPage } from './pages/SummaryExitSpread';
 import { BlankNotesSheet, CustomPageSheet } from './pages/CustomPageSheet';
+import {
+  ActiveBrushConfig,
+  CanvasElementVisual,
+  PageCanvasOverlay,
+} from './PageCanvasOverlay';
+import { CuttingMatBackground } from './CuttingMatBackground';
 
 export function getTotalSpreads(customCount: number): number {
   const extraSheets = customCount > 0 ? Math.ceil(customCount / 2) : 0;
   return 6 + extraSheets;
-}
-
-export function getTotalMobilePages(customCount: number): number {
-  return 12 + customCount;
 }
 
 export function getSpreadLabels(customCount: number): string[] {
@@ -38,170 +44,177 @@ export function getSpreadLabels(customCount: number): string[] {
   return labels;
 }
 
-export function getMobilePageLabels(data: PassportData): string[] {
-  const labels = [
-    'Cover',
-    'About Me',
-    '12 Months',
-    'Hero Stat',
-    'Habit Ledger',
-    'Memories I',
-    'Memories II',
-    'Peak Hours',
-    'Weekly Rhythm',
-    'Keepsake',
-  ];
-  (data.customPages || []).forEach((cp, idx) => {
-    labels.push(cp.title?.trim() || `Custom ${idx + 1}`);
-  });
-  labels.push('Closing');
-  labels.push('Back Cover');
-  return labels;
+export interface BookPageDescriptor {
+  key: string;
+  node: React.ReactNode;
+  isCover?: boolean;
+  backColor: string;
 }
 
-export const spreadToMobilePage = (spread: number, customCount: number): number => {
-  const totalSpreads = getTotalSpreads(customCount);
-  const totalMobile = getTotalMobilePages(customCount);
-  if (spread <= 0) return 0;
-  if (spread >= totalSpreads) return totalMobile - 1;
-  return Math.min(totalMobile - 2, spread * 2 - 1);
-};
+export interface SpreadDescriptor {
+  left: BookPageDescriptor | null;
+  right: BookPageDescriptor | null;
+}
 
-export const mobilePageToSpread = (page: number, customCount: number): number => {
-  const totalSpreads = getTotalSpreads(customCount);
-  const totalMobile = getTotalMobilePages(customCount);
-  if (page <= 0) return 0;
-  if (page >= totalMobile - 1) return totalSpreads;
-  return Math.min(totalSpreads - 1, Math.ceil(page / 2));
-};
+export function getActivePageKeyForSpread(data: PassportData, spread: number): string {
+  const customPages = data.customPages || [];
+  const totalSpreads = getTotalSpreads(customPages.length);
+  if (spread <= 0) return 'cover-front';
+  if (spread >= totalSpreads) return 'cover-back';
+  if (spread === 1) return 'page-stamps';
+  if (spread === 2) return 'page-highlight-r';
+  if (spread === 3) return 'page-milestones-r';
+  if (spread === 4) return 'page-rhythm-r';
+  if (spread === 5) return customPages[0] ? `cp-${customPages[0].id}` : 'page-closing';
+  const pairStart = (spread - 5) * 2;
+  const target = customPages[pairStart];
+  return target ? `cp-${target.id}` : 'page-closing';
+}
+
+export const PAGE_W = 430;
+export const PAGE_H = 580;
 
 interface PassportBook3DProps {
   data: PassportData;
-  useLeafMode: boolean;
   spread: number;
-  mobilePage: number;
   zoom: number;
   onZoomChange: (zoom: number) => void;
   pan: { x: number; y: number };
   onPanChange: (pan: { x: number; y: number }) => void;
+  onResetCamera: () => void;
   onNext: () => void;
   onPrev: () => void;
   onToggleStamp: (id: string) => void;
   onAddCustomPage: () => void;
-  drawerOpen: boolean;
+  onJumpSpread: (spread: number) => void;
+  isEditMode: boolean;
+  allowUnpublishedMedia: boolean;
+  brush: ActiveBrushConfig;
+  selectedElementId: string | null;
+  onSelectElement: (id: string | null) => void;
+  activeCanvasPageKey: string;
+  onActivePageKeyChange: (key: string) => void;
+  onUpdateCanvasPage: (pageKey: string, next: PageCanvasData) => void;
+  onTriggerNote: (text: string) => void;
+  onTriggerConfetti: (clientX: number, clientY: number) => void;
 }
 
-const PAGE_W = 430;
-const PAGE_H = 580;
+interface FlipTransitionState {
+  direction: 'next' | 'prev';
+  fromIdx: number;
+  toIdx: number;
+  token: number;
+}
+
+interface OverhangItem {
+  pageKey: string;
+  spreadIdx: number;
+  side: 'left' | 'right';
+  el: CanvasElement;
+}
+
+/** Detect any element sticking out beyond the paper border so it stays visible even when closed! */
+function isOverhangingElement(el: CanvasElement): boolean {
+  const halfW = (el.width || 30) / 2;
+  return (
+    el.x - halfW < 2 ||
+    el.x + halfW > 98 ||
+    el.y < 10 ||
+    el.y > 90
+  );
+}
 
 export const PassportBook3D: React.FC<PassportBook3DProps> = React.memo(
   ({
     data,
-    useLeafMode,
     spread,
-    mobilePage,
     zoom,
     onZoomChange,
     pan,
     onPanChange,
+    onResetCamera,
     onNext,
     onPrev,
     onToggleStamp,
     onAddCustomPage,
-    drawerOpen,
+    onJumpSpread,
+    isEditMode,
+    allowUnpublishedMedia,
+    brush,
+    selectedElementId,
+    onSelectElement,
+    activeCanvasPageKey,
+    onActivePageKeyChange,
+    onUpdateCanvasPage,
+    onTriggerNote,
+    onTriggerConfetti,
   }) => {
     const customPages = data.customPages || [];
     const totalSpreads = getTotalSpreads(customPages.length);
-    const totalMobilePages = getTotalMobilePages(customPages.length);
 
-    const prevSpreadRef = useRef(spread);
-    const prevMobilePageRef = useRef(mobilePage);
-
-    // Gesture tracking (swipe vs drag-to-pan vs 2-finger pinch zoom)
-    const touchStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
-    const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
-    const mouseDragRef = useRef<{ x: number; y: number; panX: number; panY: number; moved: boolean } | null>(null);
-
-    const [swingingSpreadSheets, setSwingingSpreadSheets] = useState<Record<number, boolean>>({});
-    const [swingingMobileLeaves, setSwingingMobileLeaves] = useState<Record<number, boolean>>({});
     const [baseScale, setBaseScale] = useState(1);
+    const [restIdx, setRestIdx] = useState(spread);
+    const [flip, setFlip] = useState<FlipTransitionState | null>(null);
+    const flipTokenRef = useRef(0);
+    const safetyTimerRef = useRef<number | null>(null);
 
-    // Elevate desktop double-spread sheets mid-flip so they sweep cleanly above neighbors
+    // Trigger single realistic 3D page curl transition on spread change
     useEffect(() => {
-      const prev = prevSpreadRef.current;
-      if (prev === spread) return;
-      const min = Math.min(prev, spread);
-      const max = Math.max(prev, spread);
+      const clampedTarget = Math.max(0, Math.min(totalSpreads, spread));
+      if (clampedTarget === restIdx && !flip) return;
+      if (flip && flip.toIdx === clampedTarget) return;
 
-      setSwingingSpreadSheets((curr) => {
-        const next = { ...curr };
-        for (let i = min; i < max; i++) next[i] = true;
-        return next;
-      });
+      const fromIdx = flip ? flip.toIdx : restIdx;
+      if (fromIdx === clampedTarget) return;
 
-      const t = window.setTimeout(() => {
-        setSwingingSpreadSheets((curr) => {
-          const next = { ...curr };
-          for (let i = min; i < max; i++) delete next[i];
-          return next;
-        });
-      }, 900);
+      const direction = clampedTarget > fromIdx ? 'next' : 'prev';
+      const token = ++flipTokenRef.current;
 
-      prevSpreadRef.current = spread;
-      return () => window.clearTimeout(t);
-    }, [spread]);
+      if (safetyTimerRef.current) window.clearTimeout(safetyTimerRef.current);
+      setFlip({ direction, fromIdx, toIdx: clampedTarget, token });
 
-    // Elevate mobile 3D hinged leaves mid-flip so previous leaves never punch through
-    useEffect(() => {
-      const prev = prevMobilePageRef.current;
-      if (prev === mobilePage) return;
-      const min = Math.min(prev, mobilePage);
-      const max = Math.max(prev, mobilePage);
-
-      setSwingingMobileLeaves((curr) => {
-        const next = { ...curr };
-        for (let i = min; i < max; i++) next[i] = true;
-        return next;
-      });
-
-      const t = window.setTimeout(() => {
-        setSwingingMobileLeaves((curr) => {
-          const next = { ...curr };
-          for (let i = min; i < max; i++) delete next[i];
-          return next;
+      safetyTimerRef.current = window.setTimeout(() => {
+        setFlip((curr) => {
+          if (curr?.token === token) {
+            setRestIdx(clampedTarget);
+            return null;
+          }
+          return curr;
         });
       }, 720);
+    }, [spread, totalSpreads, restIdx, flip]);
 
-      prevMobilePageRef.current = mobilePage;
-      return () => window.clearTimeout(t);
-    }, [mobilePage]);
+    useEffect(() => {
+      return () => {
+        if (safetyTimerRef.current) window.clearTimeout(safetyTimerRef.current);
+      };
+    }, []);
 
-    // Accurate viewport fit scale so 1P & 2P modes stay 100% centered with zero edge clipping
+    const handleFlipEnd = (token: number, toIdx: number) => {
+      if (safetyTimerRef.current) window.clearTimeout(safetyTimerRef.current);
+      setFlip((curr) => {
+        if (curr?.token === token) {
+          setRestIdx(toIdx);
+          return null;
+        }
+        return curr;
+      });
+    };
+
+    // Fit 2-page spread cleanly in every viewport (320px mobile -> 1440px+ desktop!)
     useEffect(() => {
       const updateScale = () => {
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        const isDesktop = vw >= 1024;
-        const reservedRight = drawerOpen && isDesktop ? 408 : 0;
-
-        if (useLeafMode) {
-          const horizPad = vw < 400 ? 46 : 70;
-          const vertPad = vh < 680 ? 156 : 186;
-          const availW = Math.max(248, vw - horizPad);
-          const availH = Math.max(330, vh - vertPad);
-          const nextScale = Math.min(1.0, availW / (PAGE_W + 38), availH / (PAGE_H + 54));
-          setBaseScale(Math.max(0.5, Number(nextScale.toFixed(3))));
-          return;
-        }
-
-        // In 2P spread mode, fit BOTH full open pages cleanly inside the viewport (even on 320px phones!)
-        const horizPad = vw < 640 ? 28 : vw < 1024 ? 54 : 120;
-        const vertPad = vw < 640 ? 168 : 180;
-        const availW = Math.max(280, vw - reservedRight - horizPad);
-        const availH = Math.max(260, vh - vertPad);
-        const neededW =
-          spread === 0 || spread === totalSpreads ? PAGE_W + 96 : PAGE_W * 2 + 124;
-        const neededH = PAGE_H + 66;
+        const rightReserve = isEditMode && vw < 640 ? 44 : isEditMode ? 68 : 0;
+        const horizPad = (vw < 640 ? 24 : vw < 1024 ? 54 : 112) + rightReserve;
+        const vertPad = vw < 640 ? 164 : 182;
+        const availW = Math.max(250, vw - horizPad);
+        const availH = Math.max(240, vh - vertPad);
+        const activeSpread = flip ? flip.toIdx : restIdx;
+        const isClosed = activeSpread === 0 || activeSpread === totalSpreads;
+        const neededW = isClosed ? PAGE_W + 96 : PAGE_W * 2 + 120;
+        const neededH = PAGE_H + 80;
         const nextScale = Math.min(1.04, availW / neededW, availH / neededH);
         setBaseScale(Math.max(0.32, Number(nextScale.toFixed(3))));
       };
@@ -209,26 +222,31 @@ export const PassportBook3D: React.FC<PassportBook3DProps> = React.memo(
       updateScale();
       window.addEventListener('resize', updateScale);
       return () => window.removeEventListener('resize', updateScale);
-    }, [drawerOpen, spread, totalSpreads, useLeafMode]);
+    }, [restIdx, flip, totalSpreads, isEditMode]);
 
-    const finalScale = Number((baseScale * zoom).toFixed(3));
+    // Gesture tracking: 2-finger pinch zoom, wheel/trackpad pinch zoom, drag pan, double-tap reset
+    const touchStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+    const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
+    const mouseDragRef = useRef<{ x: number; y: number; panX: number; panY: number; moved: boolean } | null>(null);
+    const lastTapRef = useRef<number>(0);
+
     const maxPan = useMemo(() => {
       if (zoom <= 1.02) return { x: 0, y: 0 };
-      const extraW = (useLeafMode ? PAGE_W : PAGE_W * 2) * baseScale * (zoom - 1);
-      const extraH = PAGE_H * baseScale * (zoom - 1);
+      const extraW = window.innerWidth * (zoom - 1) * 0.6;
+      const extraH = window.innerHeight * (zoom - 1) * 0.6;
       return {
-        x: Math.max(120, Math.round(extraW * 0.65 + 80)),
-        y: Math.max(90, Math.round(extraH * 0.65 + 60)),
+        x: Math.max(160, Math.round(extraW + 140)),
+        y: Math.max(120, Math.round(extraH + 110)),
       };
-    }, [zoom, baseScale, useLeafMode]);
+    }, [zoom]);
 
     const clampPan = (nx: number, ny: number) => ({
       x: Math.max(-maxPan.x, Math.min(maxPan.x, nx)),
       y: Math.max(-maxPan.y, Math.min(maxPan.y, ny)),
     });
 
-    // Touch gestures: 2-finger pinch-to-zoom, 1-finger pan (when zoomed) or swipe-to-turn (when unzoomed)
     const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+      if (brush.enabled) return;
       if (e.touches.length === 2) {
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -250,20 +268,21 @@ export const PassportBook3D: React.FC<PassportBook3DProps> = React.memo(
     };
 
     const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+      if (brush.enabled) return;
       if (e.touches.length === 2 && pinchStartRef.current) {
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const dist = Math.hypot(dx, dy);
         if (pinchStartRef.current.dist > 10) {
           const nextZoom = Math.max(
-            0.85,
-            Math.min(2.6, pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist))
+            0.78,
+            Math.min(3.0, pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist))
           );
           onZoomChange(Number(nextZoom.toFixed(2)));
         }
         return;
       }
-      if (e.touches.length === 1 && touchStartRef.current && zoom > 1.04) {
+      if (e.touches.length === 1 && touchStartRef.current && zoom > 1.03) {
         const dx = e.touches[0].clientX - touchStartRef.current.x;
         const dy = e.touches[0].clientY - touchStartRef.current.y;
         onPanChange(clampPan(touchStartRef.current.panX + dx, touchStartRef.current.panY + dy));
@@ -278,20 +297,42 @@ export const PassportBook3D: React.FC<PassportBook3DProps> = React.memo(
       const start = touchStartRef.current;
       touchStartRef.current = null;
 
-      // Only trigger page swipe when not zoomed in
-      if (zoom <= 1.04 && e.changedTouches.length > 0) {
-        const dx = e.changedTouches[0].clientX - start.x;
-        const dy = e.changedTouches[0].clientY - start.y;
-        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-          if (dx < 0) onNext();
-          else onPrev();
+      // Double-tap empty background resets zoom cleanly
+      if (e.changedTouches.length > 0) {
+        const dx = Math.abs(e.changedTouches[0].clientX - start.x);
+        const dy = Math.abs(e.changedTouches[0].clientY - start.y);
+        if (dx < 10 && dy < 10) {
+          const now = Date.now();
+          if (now - lastTapRef.current < 280) {
+            onResetCamera();
+            lastTapRef.current = 0;
+            return;
+          }
+          lastTapRef.current = now;
+        } else if (!isEditMode && zoom <= 1.04) {
+          const sdx = e.changedTouches[0].clientX - start.x;
+          const sdy = e.changedTouches[0].clientY - start.y;
+          if (Math.abs(sdx) > 40 && Math.abs(sdx) > Math.abs(sdy) * 1.15) {
+            if (sdx < 0) onNext();
+            else onPrev();
+          }
         }
       }
     };
 
-    // Mouse drag-to-pan when zoomed in on desktop
+    // Desktop trackpad pinch / mouse wheel zoom
+    const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+      if (brush.enabled) return;
+      if (Math.abs(e.deltaY) < 1) return;
+      const factor = e.ctrlKey ? -0.012 : -0.0022;
+      const nextZoom = Math.max(0.78, Math.min(3.0, zoom + e.deltaY * factor));
+      onZoomChange(Number(nextZoom.toFixed(2)));
+    };
+
     const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-      if (zoom <= 1.04) return;
+      if (brush.enabled || zoom <= 1.03) return;
+      const target = e.target as HTMLElement;
+      if (target.closest('[data-interactive="true"]')) return;
       mouseDragRef.current = {
         x: e.clientX,
         y: e.clientY,
@@ -305,9 +346,7 @@ export const PassportBook3D: React.FC<PassportBook3DProps> = React.memo(
       if (!mouseDragRef.current) return;
       const dx = e.clientX - mouseDragRef.current.x;
       const dy = e.clientY - mouseDragRef.current.y;
-      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
-        mouseDragRef.current.moved = true;
-      }
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) mouseDragRef.current.moved = true;
       onPanChange(clampPan(mouseDragRef.current.panX + dx, mouseDragRef.current.panY + dy));
     };
 
@@ -318,548 +357,562 @@ export const PassportBook3D: React.FC<PassportBook3DProps> = React.memo(
     };
 
     const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
-      if (mouseDragRef.current?.moved) return;
-      if (zoom > 1.08) return; // Keep zoomed reading steady without accidental page turns
+      if (mouseDragRef.current?.moved || brush.enabled) return;
       const target = e.target as HTMLElement;
       if (target.closest('[data-interactive="true"]')) return;
 
+      if (isEditMode) {
+        onSelectElement(null);
+        return;
+      }
+
+      if (zoom > 1.08) return;
       const rect = e.currentTarget.getBoundingClientRect();
       const clickX = e.clientX - rect.left;
       const center = rect.width / 2;
-
-      if (useLeafMode) {
-        if (mobilePage === 0) {
-          onNext();
-          return;
-        }
-        if (mobilePage === totalMobilePages - 1) {
-          onPrev();
-          return;
-        }
-        if (clickX >= center * 0.62) onNext();
-        else onPrev();
-        return;
-      }
-
-      if (spread === 0) {
-        onNext();
-        return;
-      }
-      if (spread === totalSpreads) {
-        onPrev();
-        return;
-      }
-      if (clickX >= center) onNext();
+      if (spread === 0) onNext();
+      else if (spread === totalSpreads) onPrev();
+      else if (clickX >= center) onNext();
       else onPrev();
     };
 
-    // Dynamic double-sided sheets for desktop / 2P spread mode
-    const spreadSheets = useMemo(() => {
-      const core: { front: React.ReactNode; back: React.ReactNode; isCover?: boolean }[] = [
+    const handleDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement;
+      if (target.closest('[data-interactive="true"]')) return;
+      if (zoom > 1.05 || pan.x !== 0 || pan.y !== 0) {
+        onResetCamera();
+      }
+    };
+
+    // Assemble pure 2P spreads
+    const spreads: SpreadDescriptor[] = useMemo(() => {
+      const sheets: { front: BookPageDescriptor; back: BookPageDescriptor }[] = [
         {
-          front: <FrontCover data={data} />,
-          back: <ProfileLeftPage data={data} />,
-          isCover: true,
+          front: { key: 'cover-front', node: <FrontCover data={data} />, isCover: true, backColor: data.colors.coverTint },
+          back: { key: 'page-profile', node: <ProfileLeftPage data={data} />, backColor: '#FBF7EE' },
         },
         {
-          front: <MonthlyStampsRightPage data={data} onToggleStamp={onToggleStamp} />,
-          back: <HighlightLeftPage data={data} />,
+          front: { key: 'page-stamps', node: <MonthlyStampsRightPage data={data} onToggleStamp={onToggleStamp} />, backColor: '#FBF7EE' },
+          back: { key: 'page-highlight-l', node: <HighlightLeftPage data={data} />, backColor: data.colors.highlightBg },
         },
         {
-          front: <HighlightRightPage data={data} />,
-          back: <MilestonesLeftPage data={data} />,
+          front: { key: 'page-highlight-r', node: <HighlightRightPage data={data} />, backColor: data.colors.highlightBg },
+          back: { key: 'page-milestones-l', node: <MilestonesLeftPage data={data} />, backColor: '#F7F1E3' },
         },
         {
-          front: <MilestonesRightPage data={data} />,
-          back: <RhythmLeftPage data={data} />,
+          front: { key: 'page-milestones-r', node: <MilestonesRightPage data={data} />, backColor: '#F7F1E3' },
+          back: { key: 'page-rhythm-l', node: <RhythmLeftPage data={data} />, backColor: data.colors.rhythmBg },
         },
         {
-          front: <RhythmRightPage data={data} />,
-          back: <SummaryLeftPage data={data} />,
+          front: { key: 'page-rhythm-r', node: <RhythmRightPage data={data} />, backColor: data.colors.rhythmBg },
+          back: { key: 'page-summary', node: <SummaryLeftPage data={data} />, backColor: '#FBF7EE' },
         },
       ];
 
       for (let i = 0; i < customPages.length; i += 2) {
         const rightPage = customPages[i];
         const leftPage = customPages[i + 1];
-        core.push({
-          front: <CustomPageSheet page={rightPage} pageNumber={10 + i} side="right" />,
-          back: leftPage ? (
-            <CustomPageSheet page={leftPage} pageNumber={11 + i} side="left" />
-          ) : (
-            <BlankNotesSheet pageNumber={11 + i} side="left" onAddPage={onAddCustomPage} />
-          ),
+        sheets.push({
+          front: {
+            key: `cp-${rightPage.id}`,
+            node: <CustomPageSheet page={rightPage} pageNumber={10 + i} side="right" />,
+            backColor: rightPage.paperColor,
+          },
+          back: leftPage
+            ? {
+                key: `cp-${leftPage.id}`,
+                node: <CustomPageSheet page={leftPage} pageNumber={11 + i} side="left" />,
+                backColor: leftPage.paperColor,
+              }
+            : {
+                key: `blank-${i}`,
+                node: <BlankNotesSheet pageNumber={11 + i} side="left" onAddPage={onAddCustomPage} />,
+                backColor: '#FBF7EE',
+              },
         });
       }
 
-      core.push({
-        front: <ExitStampRightPage data={data} />,
-        back: <BackCover data={data} />,
-        isCover: true,
+      sheets.push({
+        front: { key: 'page-closing', node: <ExitStampRightPage data={data} />, backColor: '#FBF7EE' },
+        back: { key: 'cover-back', node: <BackCover data={data} />, isCover: true, backColor: data.colors.coverTint },
       });
 
-      return core;
+      const list: SpreadDescriptor[] = [];
+      for (let s = 0; s <= sheets.length; s++) {
+        list.push({
+          left: s === 0 ? null : sheets[s - 1].back,
+          right: s === sheets.length ? null : sheets[s].front,
+        });
+      }
+      return list;
     }, [data, customPages, onToggleStamp, onAddCustomPage]);
 
-    // Dynamic left-hinged 3D leaves for mobile / 1P book mode
-    const mobileLeaves = useMemo(() => {
-      const list: { node: React.ReactNode; isCover?: boolean; backColor: string }[] = [
-        { node: <FrontCover data={data} isMobile />, isCover: true, backColor: data.colors.coverTint },
-        { node: <ProfileLeftPage data={data} isMobile />, backColor: '#F1EADB' },
-        { node: <MonthlyStampsRightPage data={data} onToggleStamp={onToggleStamp} isMobile />, backColor: '#EFE7D6' },
-        { node: <HighlightLeftPage data={data} isMobile />, backColor: data.colors.highlightBg },
-        { node: <HighlightRightPage data={data} isMobile />, backColor: data.colors.highlightBg },
-        { node: <MilestonesLeftPage data={data} isMobile />, backColor: '#EFE6D5' },
-        { node: <MilestonesRightPage data={data} isMobile />, backColor: '#EDE4D1' },
-        { node: <RhythmLeftPage data={data} isMobile />, backColor: data.colors.rhythmBg },
-        { node: <RhythmRightPage data={data} isMobile />, backColor: data.colors.rhythmBg },
-        { node: <SummaryLeftPage data={data} isMobile />, backColor: '#F1EADB' },
-      ];
+    const activeSpreadIdx = Math.max(0, Math.min(spreads.length - 1, flip ? flip.toIdx : restIdx));
+    const fromSpread = spreads[Math.max(0, Math.min(spreads.length - 1, flip ? flip.fromIdx : restIdx))];
+    const toSpread = spreads[activeSpreadIdx];
 
-      customPages.forEach((cp, idx) => {
-        list.push({
-          node: (
-            <CustomPageSheet
-              page={cp}
-              pageNumber={10 + idx}
-              side="right"
-              isMobile
-            />
-          ),
-          backColor: cp.paperColor,
-        });
+    const leftResting = flip
+      ? flip.direction === 'next'
+        ? fromSpread.left
+        : toSpread.left
+      : toSpread.left;
+    const rightResting = flip
+      ? flip.direction === 'next'
+        ? toSpread.right
+        : fromSpread.right
+      : toSpread.right;
+
+    const flipFrontFace = flip
+      ? flip.direction === 'next'
+        ? fromSpread.right
+        : fromSpread.left
+      : null;
+    const flipBackFace = flip
+      ? flip.direction === 'next'
+        ? toSpread.left
+        : toSpread.right
+      : null;
+
+    // Collect EVERY overhanging element from OTHER pages (visible even when closed!)
+    const persistentOverhangs: OverhangItem[] = useMemo(() => {
+      const visibleKeys = new Set<string>();
+      if (leftResting) visibleKeys.add(leftResting.key);
+      if (rightResting) visibleKeys.add(rightResting.key);
+      if (flipFrontFace) visibleKeys.add(flipFrontFace.key);
+      if (flipBackFace) visibleKeys.add(flipBackFace.key);
+
+      const items: OverhangItem[] = [];
+      spreads.forEach((sp, sIdx) => {
+        if (sp.left && !visibleKeys.has(sp.left.key)) {
+          const c = data.canvasPages?.[sp.left.key];
+          (c?.elements || []).forEach((el) => {
+            if (isOverhangingElement(el)) {
+              items.push({ pageKey: sp.left!.key, spreadIdx: sIdx, side: 'left', el });
+            }
+          });
+        }
+        if (sp.right && !visibleKeys.has(sp.right.key)) {
+          const c = data.canvasPages?.[sp.right.key];
+          (c?.elements || []).forEach((el) => {
+            if (isOverhangingElement(el)) {
+              items.push({ pageKey: sp.right!.key, spreadIdx: sIdx, side: 'right', el });
+            }
+          });
+        }
       });
+      return items;
+    }, [spreads, data.canvasPages, leftResting, rightResting, flipFrontFace, flipBackFace]);
 
-      list.push({ node: <ExitStampRightPage data={data} isMobile />, backColor: '#EFE8D8' });
-      list.push({ node: <BackCover data={data} isMobile />, isCover: true, backColor: data.colors.coverTint });
-      return list;
-    }, [data, customPages, onToggleStamp]);
+    const renderPageSurface = (
+      page: BookPageDescriptor,
+      side: 'left' | 'right',
+      interactive: boolean,
+      isFlipSnapshot = false
+    ) => {
+      const pageCanvas = data.canvasPages?.[page.key];
+      const override = pageCanvas?.override;
+      const patternClass =
+        override?.pattern === 'lined'
+          ? 'pattern-lined'
+          : override?.pattern === 'grid'
+          ? 'pattern-grid'
+          : override?.pattern === 'dots'
+          ? 'pattern-dots'
+          : override?.pattern === 'blueprint'
+          ? 'pattern-blueprint'
+          : '';
 
-    const cursorClass = zoom > 1.04 ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer';
+      const radiusClass = page.isCover
+        ? side === 'left'
+          ? 'rounded-l-[18px] rounded-r-[4px]'
+          : 'rounded-r-[18px] rounded-l-[4px]'
+        : side === 'left'
+        ? 'rounded-l-[12px] rounded-r-[2px]'
+        : 'rounded-r-[12px] rounded-l-[2px]';
 
-    /* ------------------------------------------------------------------
-     * 1P MODE: TRUE 3D LEFT-HINGED NOTEBOOK (Crisp on Mobile!)
-     * ------------------------------------------------------------------ */
-    if (useLeafMode) {
-      const remainingRight = Math.max(0, totalMobilePages - 1 - mobilePage);
-      const rightStackPx = Math.min(14, Math.max(2, remainingRight * 1.25));
-      const turnedCount = mobilePage;
-      const isBackCoverShown = mobilePage === totalMobilePages - 1;
+      const isActiveTarget = isEditMode && interactive && activeCanvasPageKey === page.key;
 
       return (
         <div
-          className="passport-stage-mobile relative w-full h-full overflow-hidden touch-none"
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
+          className={`relative w-full h-full overflow-visible ${radiusClass}`}
+          style={{
+            backgroundColor: override?.paperColor || (page.isCover ? data.colors.coverTint : '#FBF7EE'),
+          }}
+          onPointerDown={() => {
+            if (isEditMode && interactive && !isFlipSnapshot) {
+              onActivePageKeyChange(page.key);
+            }
+          }}
         >
-          {/* Absolute center anchor guarantees 100% centered book at every viewport width */}
-          <div
-            className="absolute left-1/2 top-1/2"
-            style={{
-              width: `${PAGE_W}px`,
-              height: `${PAGE_H}px`,
-              transform: `translate3d(calc(-50% + ${pan.x}px), calc(-50% + ${pan.y}px), 0) scale(${finalScale}) rotateX(4deg) rotateZ(-0.5deg)`,
-              transformStyle: 'preserve-3d',
-              transformOrigin: 'center center',
-            }}
-          >
-            {/* Soft cast shadow on cutting mat */}
-            <div
-              aria-hidden="true"
-              className="absolute pointer-events-none rounded-[20px]"
-              style={{
-                inset: '14px -10px -18px -6px',
-                background: 'rgba(4, 15, 9, 0.54)',
-                filter: 'blur(26px)',
-                transform: 'translate3d(10px, 16px, -36px)',
-              }}
-            />
-
-            {/* Navy leather backboard cover lip */}
-            <div
-              aria-hidden="true"
-              className="absolute rounded-r-[20px] rounded-l-[10px] pointer-events-none"
-              style={{
-                top: '-6px',
-                bottom: '-6px',
-                left: '-14px',
-                right: '-8px',
-                backgroundColor: data.colors.coverTint,
-                boxShadow:
-                  'inset 0 1px 0 rgba(255,255,255,0.16), inset -2px -2px 6px rgba(0,0,0,0.45), 6px 8px 18px rgba(0,0,0,0.34)',
-                transform: 'translateZ(-20px)',
-              }}
-            >
-              <div
-                className="absolute inset-y-0 left-0 w-[18px] rounded-l-[10px]"
-                style={{
-                  background:
-                    'linear-gradient(90deg, rgba(0,0,0,0.45) 0%, rgba(255,255,255,0.08) 45%, rgba(0,0,0,0.35) 100%)',
-                }}
-              />
-            </div>
-
-            {/* Silk bookmark ribbon */}
-            <div
-              aria-hidden="true"
-              className="absolute left-[18px] -bottom-[26px] w-[14px] h-[34px] pointer-events-none"
-              style={{
-                background: 'linear-gradient(90deg, #7D1F19 0%, #B8362B 52%, #82221B 100%)',
-                clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%)',
-                boxShadow: '2px 4px 8px rgba(0,0,0,0.34)',
-                transform: 'translateZ(-16px) rotate(-3deg)',
-              }}
-            />
-
-            {/* Right cream paper stack thickness */}
-            {!isBackCoverShown && (
-              <div
-                aria-hidden="true"
-                className="absolute top-[5px] bottom-[5px] rounded-r-[6px] pointer-events-none transition-all duration-500"
-                style={{
-                  left: `${PAGE_W - 4}px`,
-                  width: `${rightStackPx + 4}px`,
-                  background:
-                    'repeating-linear-gradient(90deg, #D5CAB5 0px, #D5CAB5 1px, #F4ECE0 1px, #F4ECE0 2px)',
-                  boxShadow: '3px 2px 6px rgba(0,0,0,0.28)',
-                  transform: 'translateZ(-10px)',
-                }}
-              />
-            )}
-
-            {/* Turned-back left paper stack sliver */}
-            {turnedCount > 0 && (
-              <div
-                aria-hidden="true"
-                className="absolute top-[7px] bottom-[7px] -left-[9px] w-[10px] rounded-l-[3px] pointer-events-none"
-                style={{
-                  background:
-                    'repeating-linear-gradient(90deg, #C7B9A0 0px, #C7B9A0 1px, #EDE4D4 1px, #EDE4D4 2px)',
-                  boxShadow: '-3px 2px 8px rgba(0,0,0,0.34)',
-                  transform: 'translateZ(-8px)',
-                }}
-              />
-            )}
-
-            {/* Real 3D hinged book leaves with strict non-overlapping Z planes */}
-            <div
-              className={`relative w-full h-full ${cursorClass}`}
-              style={{ transformStyle: 'preserve-3d' }}
-              onClick={handleStageClick}
-              role="region"
-              aria-label={`3D Notebook page ${mobilePage + 1} of ${totalMobilePages}`}
-            >
-              {mobileLeaves.map((leaf, index) => {
-                const dist = index - mobilePage;
-                if (dist < -2 || dist > 3) return null;
-
-                const isFlipped = index < mobilePage;
-                const isSwinging = Boolean(swingingMobileLeaves[index]);
-                // Strict real 3D Z-separation eliminates ALL intersection/bleed-through bugs!
-                const zPx = isSwinging
-                  ? 26 + (isFlipped ? index * 0.4 : (totalMobilePages - index) * 0.4)
-                  : isFlipped
-                  ? Math.max(0.5, (2 + dist) * 1.6) // turned leaves sit strictly behind
-                  : (4 - dist) * 2.2; // active leaf strictly highest on right stack!
-
-                const zIndex = isSwinging ? 50 + (isFlipped ? 1 : 2) : isFlipped ? 2 + dist : 20 - dist;
-                const rotateDeg = isFlipped ? -172 : 0;
-
-                return (
-                  <div
-                    key={index}
-                    className={`passport-leaf-mobile absolute inset-0 ${
-                      isSwinging ? 'is-swinging' : ''
-                    }`}
-                    style={{
-                      zIndex,
-                      transform: `translateZ(${zPx.toFixed(1)}px) rotateY(${rotateDeg}deg)`,
-                      opacity: isFlipped && !isSwinging && dist <= -2 ? 0 : 1,
-                      pointerEvents: index === mobilePage ? 'auto' : 'none',
-                    }}
-                  >
-                    {/* Front face */}
-                    <div
-                      className="passport-face absolute inset-0 rounded-r-[16px] rounded-l-[4px] bg-[#FBF7EE]"
-                      style={{
-                        boxShadow: leaf.isCover
-                          ? '0 4px 12px rgba(0,0,0,0.38)'
-                          : 'inset 2px 0 0 rgba(0,0,0,0.08), 2px 0 8px rgba(0,0,0,0.12)',
-                      }}
-                    >
-                      {leaf.node}
-
-                      {!leaf.isCover && (
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-y-0 left-0 w-[18px] rounded-l-[4px] pointer-events-none"
-                          style={{
-                            background:
-                              'linear-gradient(90deg, rgba(16,24,38,0.22) 0%, rgba(16,24,38,0.06) 55%, rgba(16,24,38,0) 100%)',
-                          }}
-                        />
-                      )}
-
-                      <div
-                        aria-hidden="true"
-                        className="passport-flip-shade absolute inset-0 rounded-r-[16px] rounded-l-[4px]"
-                        style={{
-                          background:
-                            'linear-gradient(90deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.24) 72%, rgba(0,0,0,0.40) 100%)',
-                        }}
-                      />
-                    </div>
-
-                    {/* Solid back face of the turning leaf */}
-                    <div
-                      className="passport-face passport-face-back absolute inset-0 rounded-l-[16px] rounded-r-[4px] overflow-hidden"
-                      style={{
-                        backgroundColor: leaf.backColor,
-                        boxShadow: 'inset -10px 0 24px rgba(0,0,0,0.24)',
-                      }}
-                    >
-                      <div className="absolute inset-0 paper-grain-overlay opacity-35 mix-blend-multiply" />
-                      <div
-                        className="absolute inset-0"
-                        style={{
-                          background:
-                            'linear-gradient(270deg, rgba(0,0,0,0.28) 0%, rgba(0,0,0,0.06) 38%, rgba(255,255,255,0.06) 100%)',
-                        }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+          {/* Base template content */}
+          <div className={`relative w-full h-full ${radiusClass}`}>
+            {page.node}
           </div>
+
+          {override?.paperColor && !page.isCover && (
+            <div
+              aria-hidden="true"
+              className={`absolute inset-0 pointer-events-none ${radiusClass}`}
+              style={{
+                backgroundColor: override.paperColor,
+                opacity: 0.42,
+                mixBlendMode: 'multiply',
+                zIndex: 4,
+              }}
+            />
+          )}
+
+          {patternClass && !page.isCover && (
+            <div
+              aria-hidden="true"
+              className={`absolute inset-0 pointer-events-none ${patternClass} ${radiusClass}`}
+              style={{ zIndex: 5 }}
+            />
+          )}
+
+          {isActiveTarget && (
+            <div
+              aria-hidden="true"
+              className={`absolute inset-0 pointer-events-none ring-2 ring-[#F8D57E]/55 ${radiusClass}`}
+              style={{ zIndex: 6 }}
+            />
+          )}
+
+          {/* Freeform elements & vector SVG doodles — rendered on BOTH static AND flipping leaves! */}
+          <PageCanvasOverlay
+            pageKey={page.key}
+            canvasData={pageCanvas}
+            isEditable={isEditMode && interactive && !isFlipSnapshot}
+            brush={brush}
+            selectedId={selectedElementId}
+            onSelect={onSelectElement}
+            onUpdatePage={onUpdateCanvasPage}
+            pageWidth={PAGE_W}
+            pageHeight={PAGE_H}
+            allowUnpublishedMedia={allowUnpublishedMedia}
+            isFlipSnapshot={isFlipSnapshot}
+            onTriggerNote={onTriggerNote}
+            onTriggerConfetti={onTriggerConfetti}
+          />
         </div>
       );
-    }
+    };
 
-    /* ------------------------------------------------------------------
-     * 2P MODE: FULL OPEN 3D DOUBLE-PAGE NOTEBOOK (Dead-center on Mobile & Desktop!)
-     * ------------------------------------------------------------------ */
-    const translateX =
-      spread === 0 ? '-25%' : spread === totalSpreads ? '25%' : '0%';
-    const leftThickness = Math.max(0, Math.min(16, spread * 2.2));
-    const rightThickness = Math.max(0, Math.min(16, (totalSpreads - spread) * 2.2));
-    const totalSheets = spreadSheets.length;
+    const isClosedFront = activeSpreadIdx === 0 && !flip;
+    const isClosedBack = activeSpreadIdx === spreads.length - 1 && !flip;
+    const bookTranslateX = isClosedFront ? '-25%' : isClosedBack ? '25%' : '0%';
+    const leftThickness = Math.max(0, Math.min(16, activeSpreadIdx * 2.2));
+    const rightThickness = Math.max(0, Math.min(16, (spreads.length - 1 - activeSpreadIdx) * 2.2));
+
+    const cursorClass = brush.enabled
+      ? 'cursor-crosshair'
+      : zoom > 1.03
+      ? 'cursor-grab active:cursor-grabbing'
+      : isEditMode
+      ? 'cursor-default'
+      : 'cursor-pointer';
 
     return (
       <div
-        className={`passport-stage relative w-full h-full overflow-hidden touch-none transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          drawerOpen ? 'lg:w-[calc(100%-408px)]' : 'lg:w-full'
-        }`}
+        className="relative w-full h-full overflow-hidden touch-none select-none"
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onWheel={handleWheel}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
+        onClick={handleStageClick}
+        onDoubleClick={handleDoubleClick}
       >
-        {/* Absolute 50%/50% anchor eliminates flex-overflow right clipping permanently on mobile! */}
+        {/* UNIFIED CAMERA WORLD: Background cutting mat + overhangs + 2P book zoom & pan together! */}
         <div
-          className="absolute left-1/2 top-1/2"
+          className="absolute inset-0 will-change-transform"
           style={{
-            width: `${PAGE_W * 2}px`,
-            height: `${PAGE_H}px`,
-            transform: `translate3d(calc(-50% + ${pan.x}px), calc(-50% + ${pan.y}px), 0) scale(${finalScale}) rotateX(4deg)`,
-            transformStyle: 'preserve-3d',
+            transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
             transformOrigin: 'center center',
           }}
         >
-          <div
-            className={`passport-book relative w-full h-full ${cursorClass}`}
-            style={{
-              transform: `translateX(${translateX})`,
-            }}
-            onClick={handleStageClick}
-            role="region"
-            aria-label="Interactive 3D 2026 Recap Notebook"
-          >
-            {/* Soft cast shadow underneath */}
+          {/* Cutting mat desk world moves seamlessly with camera */}
+          <CuttingMatBackground matColor={data.colors.matColor} />
+
+          {/* 3D Book viewport centered inside the camera world */}
+          <div className="flip-stage absolute inset-0">
             <div
-              aria-hidden="true"
-              className="absolute pointer-events-none transition-all duration-700"
+              className={`absolute left-1/2 top-1/2 ${cursorClass}`}
               style={{
-                top: '18px',
-                bottom: '-20px',
-                left: spread === 0 ? `${PAGE_W - 8}px` : '-4px',
-                right: spread === totalSpreads ? `${PAGE_W - 8}px` : '-4px',
-                borderRadius: '20px',
-                background: 'rgba(5, 16, 10, 0.54)',
-                filter: 'blur(28px)',
-                transform: 'translate3d(12px, 18px, -34px)',
+                width: `${PAGE_W * 2}px`,
+                height: `${PAGE_H}px`,
+                transform: `translate3d(-50%, -50%, 0) scale(${baseScale})`,
+                transformOrigin: 'center center',
               }}
-            />
-
-            {/* Tight contact shadow */}
-            <div
-              aria-hidden="true"
-              className="absolute pointer-events-none transition-all duration-700"
-              style={{
-                top: '6px',
-                bottom: '-6px',
-                left: spread === 0 ? `${PAGE_W - 2}px` : '0px',
-                right: spread === totalSpreads ? `${PAGE_W - 2}px` : '0px',
-                borderRadius: '16px',
-                background: 'rgba(3, 10, 6, 0.36)',
-                filter: 'blur(8px)',
-                transform: 'translate3d(4px, 7px, -22px)',
-              }}
-            />
-
-            {/* Backboard leather cover overhang visible behind open spreads */}
-            {spread > 0 && spread < totalSpreads && (
+              role="region"
+              aria-label="Interactive 3D 2026 Recap Notebook"
+            >
               <div
-                aria-hidden="true"
-                className="absolute -top-[5px] -bottom-[5px] -left-[6px] -right-[6px] rounded-[18px] pointer-events-none"
-                style={{
-                  backgroundColor: data.colors.coverTint,
-                  boxShadow: 'inset 0 0 14px rgba(0,0,0,0.48), 0 8px 18px rgba(0,0,0,0.34)',
-                  transform: 'translateZ(-18px)',
-                }}
-              />
-            )}
-
-            {/* Woven silk bookmark ribbon peeking from bottom of central spine */}
-            {spread > 0 && spread < totalSpreads && (
-              <div
-                aria-hidden="true"
-                className="absolute left-1/2 -translate-x-1/2 -bottom-[32px] w-[16px] h-[40px] pointer-events-none"
-                style={{
-                  background: 'linear-gradient(90deg, #7D1F19 0%, #B8362B 52%, #82221B 100%)',
-                  clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%)',
-                  boxShadow: '2px 4px 8px rgba(0,0,0,0.34)',
-                  transform: 'translateZ(-14px) rotate(2deg)',
-                }}
-              />
-            )}
-
-            {/* Left stacked paper edge thickness when open */}
-            {spread > 0 && spread < totalSpreads && (
-              <div
-                aria-hidden="true"
-                className="absolute top-[5px] bottom-[5px] rounded-l-[6px] pointer-events-none transition-all duration-500"
-                style={{
-                  left: `-${leftThickness}px`,
-                  width: `${leftThickness + 4}px`,
-                  background:
-                    'repeating-linear-gradient(90deg, #EDE5D4 0px, #EDE5D4 1px, #D2C7B2 1px, #D2C7B2 2px)',
-                  boxShadow: '-2px 2px 6px rgba(0,0,0,0.28)',
-                  transform: 'translateZ(-8px)',
-                }}
-              />
-            )}
-
-            {/* Right stacked paper edge thickness */}
-            {spread < totalSpreads && (
-              <div
-                aria-hidden="true"
-                className="absolute top-[5px] bottom-[5px] rounded-r-[6px] pointer-events-none transition-all duration-500"
-                style={{
-                  left: `${PAGE_W * 2 - 4}px`,
-                  width: `${rightThickness + 4}px`,
-                  background:
-                    'repeating-linear-gradient(90deg, #D5CAB5 0px, #D5CAB5 1px, #F2EADB 1px, #F2EADB 2px)',
-                  boxShadow: '3px 2px 6px rgba(0,0,0,0.26)',
-                  transform: 'translateZ(-8px)',
-                }}
-              />
-            )}
-
-            {/* Dynamic 3D Flipping Sheets with TRUE physical translateZ stack offsets */}
-            {spreadSheets.map((sheet, index) => {
-              const isFlipped = index < spread;
-              const isSwinging = Boolean(swingingSpreadSheets[index]);
-
-              // Physical stack order:
-              // Right stack (unflipped): index === spread sits highest on top!
-              // Left stack (flipped): index === spread - 1 sits highest on top!
-              // Swinging sheet: elevated above EVERYTHING so zero intersection/bleed-through occurs!
-              const zPx = isSwinging
-                ? (totalSheets + 5) * 1.8
-                : isFlipped
-                ? (index + 1) * 1.8
-                : (totalSheets - index) * 1.8;
-
-              const zIndex = isSwinging
-                ? 48 + (isFlipped ? index : totalSheets - index)
-                : isFlipped
-                ? index + 1
-                : totalSheets - index + 1;
-
-              const rotateDeg = isFlipped ? -180 : 0;
-
-              // Only the active top-left and top-right faces accept pointer events
-              const isTopRight = index === spread;
-              const isTopLeft = index === spread - 1;
-
-              return (
+                className="relative w-full h-full transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                style={{ transform: `translateX(${bookTranslateX})` }}
+              >
+                {/* Soft cast shadow underneath book */}
                 <div
-                  key={index}
-                  className={`passport-sheet absolute top-0 ${isSwinging ? 'is-swinging' : ''}`}
+                  aria-hidden="true"
+                  className="absolute pointer-events-none transition-all duration-500"
                   style={{
-                    left: `${PAGE_W}px`,
-                    width: `${PAGE_W}px`,
-                    height: `${PAGE_H}px`,
-                    zIndex,
-                    transform: `translateZ(${zPx.toFixed(1)}px) rotateY(${rotateDeg}deg)`,
-                    pointerEvents: isTopRight || isTopLeft ? 'auto' : 'none',
+                    top: '18px',
+                    bottom: '-22px',
+                    left: isClosedFront ? `${PAGE_W - 8}px` : '-4px',
+                    right: isClosedBack ? `${PAGE_W - 8}px` : '-4px',
+                    borderRadius: '20px',
+                    background: 'rgba(5, 16, 10, 0.54)',
+                    filter: 'blur(28px)',
                   }}
-                >
-                  {/* Front Face (Right-hand side when unflipped) */}
-                  <div
-                    className="passport-face absolute inset-0"
-                    style={{
-                      backgroundColor: sheet.isCover ? data.colors.coverTint : '#FBF7EE',
-                      borderRadius: sheet.isCover ? '4px 18px 18px 4px' : '2px 12px 12px 2px',
-                      boxShadow: sheet.isCover
-                        ? '0 2px 10px rgba(0,0,0,0.34)'
-                        : 'inset 1px 0 0 rgba(255,255,255,0.4)',
-                    }}
-                  >
-                    {sheet.front}
-                    <div
-                      aria-hidden="true"
-                      className="passport-flip-shade absolute inset-0"
-                      style={{
-                        background:
-                          'linear-gradient(90deg, rgba(0,0,0,0.04) 0%, rgba(0,0,0,0.18) 65%, rgba(0,0,0,0.32) 100%)',
-                      }}
-                    />
-                  </div>
+                />
 
-                  {/* Back Face (Left-hand side when flipped) */}
+                {/* Persistent Overhang Layer — ALL out-of-bounds stickers from other pages stay visible even when closed! */}
+                {persistentOverhangs.length > 0 && (
                   <div
-                    className="passport-face passport-face-back absolute inset-0"
+                    className="absolute inset-0 pointer-events-none overflow-visible"
+                    style={{ zIndex: 2 }}
+                  >
+                    {persistentOverhangs.map(({ pageKey, spreadIdx, side, el }) => {
+                      // When front cover is closed, project left-page overhangs mirrored so they stick out past the closed book too
+                      const effectiveSide = isClosedFront
+                        ? 'right'
+                        : isClosedBack
+                        ? 'left'
+                        : side;
+                      const localX =
+                        isClosedFront && side === 'left'
+                          ? 100 - el.x
+                          : isClosedBack && side === 'right'
+                          ? 100 - el.x
+                          : el.x;
+                      const globalLeftPx =
+                        (effectiveSide === 'right' ? PAGE_W : 0) + (localX / 100) * PAGE_W;
+                      const globalTopPx = (el.y / 100) * PAGE_H;
+                      const widthPx = (el.width / 100) * PAGE_W;
+
+                      return (
+                        <div
+                          key={`oh-${pageKey}-${el.id}`}
+                          data-interactive="true"
+                          title={`Buka halaman dengan elemen ini`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onJumpSpread(spreadIdx);
+                          }}
+                          className="absolute pointer-events-auto cursor-pointer select-none transition-transform duration-200 hover:scale-105"
+                          style={{
+                            left: `${globalLeftPx}px`,
+                            top: `${globalTopPx}px`,
+                            width: `${widthPx}px`,
+                            transform: `translate(-50%, -50%) rotate(${el.rotation}deg)`,
+                            zIndex: 2 + (el.zIndex || 1),
+                          }}
+                        >
+                          <CanvasElementVisual
+                            el={el}
+                            allowUnpublishedMedia={allowUnpublishedMedia}
+                            isEditable={false}
+                            isFlipSnapshot={true}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Leather backboard overhang visible behind open spreads */}
+                {!isClosedFront && !isClosedBack && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute -top-[5px] -bottom-[5px] -left-[6px] -right-[6px] rounded-[18px] pointer-events-none"
                     style={{
-                      backgroundColor: sheet.isCover ? data.colors.coverTint : '#FBF7EE',
-                      borderRadius: sheet.isCover ? '18px 4px 4px 18px' : '12px 2px 2px 12px',
-                      boxShadow: sheet.isCover
-                        ? '0 2px 10px rgba(0,0,0,0.34)'
-                        : 'inset -1px 0 0 rgba(255,255,255,0.35)',
+                      backgroundColor: data.colors.coverTint,
+                      boxShadow: 'inset 0 0 14px rgba(0,0,0,0.48), 0 8px 18px rgba(0,0,0,0.34)',
+                      zIndex: 6,
+                    }}
+                  />
+                )}
+
+                {/* Silk bookmark ribbon */}
+                {!isClosedFront && !isClosedBack && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute left-1/2 -translate-x-1/2 -bottom-[32px] w-[16px] h-[40px] pointer-events-none"
+                    style={{
+                      background: 'linear-gradient(90deg, #7D1F19 0%, #B8362B 52%, #82221B 100%)',
+                      clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%)',
+                      boxShadow: '2px 4px 8px rgba(0,0,0,0.34)',
+                      transform: 'rotate(2deg)',
+                      zIndex: 7,
+                    }}
+                  />
+                )}
+
+                {/* Left & right cream paper stack edges */}
+                {!isClosedFront && !isClosedBack && leftThickness > 0 && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute top-[5px] bottom-[5px] rounded-l-[6px] pointer-events-none transition-all duration-300"
+                    style={{
+                      left: `-${leftThickness}px`,
+                      width: `${leftThickness + 4}px`,
+                      background:
+                        'repeating-linear-gradient(90deg, #EDE5D4 0px, #EDE5D4 1px, #D2C7B2 1px, #D2C7B2 2px)',
+                      boxShadow: '-2px 2px 6px rgba(0,0,0,0.28)',
+                      zIndex: 8,
+                    }}
+                  />
+                )}
+                {!isClosedBack && rightThickness > 0 && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute top-[5px] bottom-[5px] rounded-r-[6px] pointer-events-none transition-all duration-300"
+                    style={{
+                      left: `${PAGE_W * 2 - 4}px`,
+                      width: `${rightThickness + 4}px`,
+                      background:
+                        'repeating-linear-gradient(90deg, #D5CAB5 0px, #D5CAB5 1px, #F2EADB 1px, #F2EADB 2px)',
+                      boxShadow: '3px 2px 6px rgba(0,0,0,0.26)',
+                      zIndex: 8,
+                    }}
+                  />
+                )}
+
+                {/* Static Left Page */}
+                {leftResting && (
+                  <div
+                    className="absolute top-0 left-0 overflow-visible"
+                    style={{ width: `${PAGE_W}px`, height: `${PAGE_H}px`, zIndex: 12 }}
+                  >
+                    {renderPageSurface(leftResting, 'left', !flip, false)}
+                    {/* Dynamic shadow cast across left page while flipping backward/forward */}
+                    {flip && (
+                      <div
+                        key={`lsh-${flip.token}`}
+                        aria-hidden="true"
+                        className="absolute inset-0 pointer-events-none animate-facing-shadow rounded-l-[12px]"
+                        style={{
+                          background:
+                            'linear-gradient(270deg, rgba(8,14,22,0.52) 0%, rgba(8,14,22,0.16) 46%, rgba(8,14,22,0) 100%)',
+                          zIndex: 40,
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {/* Static Right Page */}
+                {rightResting && (
+                  <div
+                    className="absolute top-0 overflow-visible"
+                    style={{ left: `${PAGE_W}px`, width: `${PAGE_W}px`, height: `${PAGE_H}px`, zIndex: 12 }}
+                  >
+                    {renderPageSurface(rightResting, 'right', !flip, false)}
+                    {/* Dynamic shadow cast across right page during flip */}
+                    {flip && (
+                      <div
+                        key={`rsh-${flip.token}`}
+                        aria-hidden="true"
+                        className="absolute inset-0 pointer-events-none animate-facing-shadow rounded-r-[12px]"
+                        style={{
+                          background:
+                            'linear-gradient(90deg, rgba(8,14,22,0.52) 0%, rgba(8,14,22,0.16) 46%, rgba(8,14,22,0) 100%)',
+                          zIndex: 40,
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {/* Single Realistic Turning Leaf (ALL elements/stickers/videos ride the leaf!) */}
+                {flip && (flipFrontFace || flipBackFace) && (
+                  <div
+                    key={`sflip-${flip.token}`}
+                    onAnimationEnd={() => handleFlipEnd(flip.token, flip.toIdx)}
+                    className={`flip-leaf-base ${
+                      flip.direction === 'next' ? 'animate-spread-next' : 'animate-spread-prev'
+                    }`}
+                    style={{
+                      left: flip.direction === 'next' ? `${PAGE_W}px` : '0px',
+                      width: `${PAGE_W}px`,
+                      height: `${PAGE_H}px`,
+                      zIndex: 85,
                     }}
                   >
-                    {sheet.back}
+                    {/* Outgoing Face */}
                     <div
-                      aria-hidden="true"
-                      className="passport-flip-shade absolute inset-0"
+                      className={`flip-leaf-face shadow-[0_18px_40px_rgba(0,0,0,0.34)] ${
+                        flip.direction === 'next'
+                          ? 'rounded-r-[12px] rounded-l-[2px]'
+                          : 'rounded-l-[12px] rounded-r-[2px]'
+                      }`}
                       style={{
-                        background:
-                          'linear-gradient(270deg, rgba(0,0,0,0.04) 0%, rgba(0,0,0,0.18) 65%, rgba(0,0,0,0.32) 100%)',
+                        backgroundColor: flipFrontFace?.isCover ? data.colors.coverTint : '#FBF7EE',
                       }}
-                    />
+                    >
+                      {flipFrontFace ? (
+                        renderPageSurface(
+                          flipFrontFace,
+                          flip.direction === 'next' ? 'right' : 'left',
+                          false,
+                          true
+                        )
+                      ) : (
+                        <div className="w-full h-full" style={{ backgroundColor: data.colors.coverTint }} />
+                      )}
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 pointer-events-none animate-leaf-sheen rounded-[12px]"
+                        style={{
+                          background:
+                            flip.direction === 'next'
+                              ? 'linear-gradient(90deg, rgba(0,0,0,0.14) 0%, rgba(255,255,255,0.18) 38%, rgba(0,0,0,0.28) 100%)'
+                              : 'linear-gradient(270deg, rgba(0,0,0,0.14) 0%, rgba(255,255,255,0.18) 38%, rgba(0,0,0,0.28) 100%)',
+                          zIndex: 45,
+                        }}
+                      />
+                    </div>
+
+                    {/* Incoming Back Face */}
+                    <div
+                      className={`flip-leaf-face flip-leaf-back shadow-[0_18px_40px_rgba(0,0,0,0.34)] ${
+                        flip.direction === 'next'
+                          ? 'rounded-l-[12px] rounded-r-[2px]'
+                          : 'rounded-r-[12px] rounded-l-[2px]'
+                      }`}
+                      style={{
+                        backgroundColor: flipBackFace?.isCover ? data.colors.coverTint : '#FBF7EE',
+                      }}
+                    >
+                      {flipBackFace ? (
+                        renderPageSurface(
+                          flipBackFace,
+                          flip.direction === 'next' ? 'left' : 'right',
+                          false,
+                          true
+                        )
+                      ) : (
+                        <div className="w-full h-full" style={{ backgroundColor: data.colors.coverTint }} />
+                      )}
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 pointer-events-none animate-leaf-sheen rounded-[12px]"
+                        style={{
+                          background:
+                            flip.direction === 'next'
+                              ? 'linear-gradient(270deg, rgba(0,0,0,0.14) 0%, rgba(255,255,255,0.16) 38%, rgba(0,0,0,0.26) 100%)'
+                              : 'linear-gradient(90deg, rgba(0,0,0,0.14) 0%, rgba(255,255,255,0.16) 38%, rgba(0,0,0,0.26) 100%)',
+                          zIndex: 45,
+                        }}
+                      />
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </div>

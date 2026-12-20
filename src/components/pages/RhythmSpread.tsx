@@ -1,5 +1,6 @@
 import React from 'react';
 import { PassportData } from '../../types/passport';
+import { EditableText, useInlineEdit } from '../InlineEditContext';
 
 interface RhythmProps {
   data: PassportData;
@@ -7,7 +8,14 @@ interface RhythmProps {
 }
 
 export const RhythmLeftPage: React.FC<RhythmProps> = ({ data, isMobile = false }) => {
+  const { patchData } = useInlineEdit();
   const { rhythm, colors } = data;
+  const setField = (field: keyof PassportData['rhythm'], value: string) => {
+    patchData((prev) => ({
+      ...prev,
+      rhythm: { ...prev.rhythm, [field]: value },
+    }));
+  };
   const pts = rhythm.peakHours;
   const maxVal = Math.max(100, ...pts.map((p) => p.value));
   const w = 332;
@@ -60,27 +68,40 @@ export const RhythmLeftPage: React.FC<RhythmProps> = ({ data, isMobile = false }
 
       <div className={`relative z-10 h-full flex flex-col justify-between p-8 ${isMobile ? 'px-6' : 'pr-10'}`}>
         <div className="space-y-1 border-b border-white/16 pb-3">
-          <p className="font-mono text-[9.5px] tracking-[0.2em] uppercase opacity-75">
-            {rhythm.eyebrow}
-          </p>
-          <h2 className="font-display font-bold text-[28px] leading-[1.06] tracking-[-0.02em]">
-            {rhythm.title}
-          </h2>
-          <p className="font-serif italic text-[13px] opacity-80">{rhythm.subtitle}</p>
+          <EditableText
+            as="p"
+            value={rhythm.eyebrow}
+            onSave={(v) => setField('eyebrow', v)}
+            className="font-mono text-[9.5px] tracking-[0.2em] uppercase opacity-75 block"
+          />
+          <EditableText
+            as="h2"
+            value={rhythm.title}
+            onSave={(v) => setField('title', v)}
+            className="font-display font-bold text-[28px] leading-[1.06] tracking-[-0.02em] block"
+          />
+          <EditableText
+            as="p"
+            value={rhythm.subtitle}
+            onSave={(v) => setField('subtitle', v)}
+            className="font-serif italic text-[13px] opacity-80 block"
+          />
         </div>
 
         {/* Peak hours smooth area chart */}
         <div className="space-y-2.5">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="font-mono text-[10px] tracking-[0.14em] uppercase opacity-80">
-              {rhythm.peakHoursTitle}
-            </span>
-            <span
-              className="font-mono text-[9.5px] tabular-nums"
+            <EditableText
+              value={rhythm.peakHoursTitle}
+              onSave={(v) => setField('peakHoursTitle', v)}
+              className="font-mono text-[10px] tracking-[0.14em] uppercase opacity-80"
+            />
+            <EditableText
+              value={rhythm.peakHourNote}
+              onSave={(v) => setField('peakHourNote', v)}
+              className="font-mono text-[9.5px] tabular-nums text-right"
               style={{ color: colors.rhythmAccent }}
-            >
-              {rhythm.peakHourNote}
-            </span>
+            />
           </div>
 
           <div className="bg-black/18 border border-white/12 rounded-[6px] p-3">
@@ -146,22 +167,32 @@ export const RhythmLeftPage: React.FC<RhythmProps> = ({ data, isMobile = false }
 
         {/* Tactile streak counter box */}
         <div className="border border-white/20 bg-white/6 rounded-[6px] px-4 py-3.5 flex items-center justify-between gap-4">
-          <div className="space-y-1">
-            <p className="font-mono text-[9.5px] tracking-[0.16em] uppercase opacity-75">
-              {rhythm.streakLabel}
-            </p>
-            <p className="font-mono text-[10.5px] opacity-70 tabular-nums">{rhythm.streakRange}</p>
+          <div className="space-y-1 flex-1 min-w-0">
+            <EditableText
+              as="p"
+              value={rhythm.streakLabel}
+              onSave={(v) => setField('streakLabel', v)}
+              className="font-mono text-[9.5px] tracking-[0.16em] uppercase opacity-75 block"
+            />
+            <EditableText
+              as="p"
+              value={rhythm.streakRange}
+              onSave={(v) => setField('streakRange', v)}
+              className="font-mono text-[10.5px] opacity-70 tabular-nums block"
+            />
           </div>
           <div className="text-right shrink-0">
-            <span
-              className="font-serif font-bold text-[44px] leading-none tabular-nums block"
+            <EditableText
+              value={rhythm.streakValue}
+              onSave={(v) => setField('streakValue', v)}
+              className="font-serif font-bold text-[44px] leading-none tabular-nums block text-right"
               style={{ color: colors.rhythmAccent }}
-            >
-              {rhythm.streakValue}
-            </span>
-            <span className="font-mono text-[9px] uppercase tracking-[0.12em] opacity-80">
-              {rhythm.streakUnit}
-            </span>
+            />
+            <EditableText
+              value={rhythm.streakUnit}
+              onSave={(v) => setField('streakUnit', v)}
+              className="font-mono text-[9px] uppercase tracking-[0.12em] opacity-80 block text-right"
+            />
           </div>
         </div>
 
@@ -175,6 +206,7 @@ export const RhythmLeftPage: React.FC<RhythmProps> = ({ data, isMobile = false }
 };
 
 export const RhythmRightPage: React.FC<RhythmProps> = ({ data, isMobile = false }) => {
+  const { patchData } = useInlineEdit();
   const { rhythm, colors } = data;
   const maxHours = Math.max(4, ...rhythm.weeklyDays.map((d) => d.hours));
   const totalWeek = rhythm.weeklyDays.reduce((sum, d) => sum + d.hours, 0);
@@ -207,9 +239,17 @@ export const RhythmRightPage: React.FC<RhythmProps> = ({ data, isMobile = false 
             <p className="font-mono text-[9.5px] tracking-[0.18em] uppercase opacity-75">
               Page 08 · Cadence
             </p>
-            <h3 className="font-display font-bold text-[21px] leading-tight mt-0.5">
-              {rhythm.weeklyTitle}
-            </h3>
+            <EditableText
+              as="h3"
+              value={rhythm.weeklyTitle}
+              onSave={(v) =>
+                patchData((prev) => ({
+                  ...prev,
+                  rhythm: { ...prev.rhythm, weeklyTitle: v },
+                }))
+              }
+              className="font-display font-bold text-[21px] leading-tight mt-0.5 block"
+            />
           </div>
           <div className="text-right font-mono tabular-nums">
             <span className="text-[16px] font-semibold block leading-none" style={{ color: colors.rhythmAccent }}>
@@ -255,9 +295,41 @@ export const RhythmRightPage: React.FC<RhythmProps> = ({ data, isMobile = false 
           <div className="space-y-2.5">
             {rhythm.focusHabits.slice(0, 4).map((h, idx) => (
               <div key={idx} className="space-y-1">
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="font-display font-medium opacity-95 truncate pr-2">{h.label}</span>
-                  <span className="font-mono text-[10.5px] tabular-nums opacity-85">{h.share}%</span>
+                <div className="flex items-center justify-between text-[12px] gap-2">
+                  <EditableText
+                    value={h.label}
+                    onSave={(v) =>
+                      patchData((prev) => ({
+                        ...prev,
+                        rhythm: {
+                          ...prev.rhythm,
+                          focusHabits: prev.rhythm.focusHabits.map((item, i) =>
+                            i === idx ? { ...item, label: v } : item
+                          ),
+                        },
+                      }))
+                    }
+                    className="font-display font-medium opacity-95 truncate pr-2"
+                  />
+                  <span className="inline-flex items-baseline gap-0.5 shrink-0 font-mono text-[10.5px] tabular-nums opacity-85">
+                    <EditableText
+                      value={`${h.share}`}
+                      onSave={(v) => {
+                        const num = Math.max(0, Math.min(100, parseInt(v, 10) || 0));
+                        patchData((prev) => ({
+                          ...prev,
+                          rhythm: {
+                            ...prev.rhythm,
+                            focusHabits: prev.rhythm.focusHabits.map((item, i) =>
+                              i === idx ? { ...item, share: num } : item
+                            ),
+                          },
+                        }));
+                      }}
+                      className="text-right"
+                    />
+                    <span>%</span>
+                  </span>
                 </div>
                 <div className="h-[5px] w-full bg-white/12 rounded-full overflow-hidden">
                   <div

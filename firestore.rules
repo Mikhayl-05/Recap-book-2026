@@ -1,0 +1,191 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Bootstrapped owner check (verified email only — never spoofable)
+    function isStudioOwner() {
+      return isVerified() && request.auth.token.email == 'fotofutsalkelasentah@gmail.com';
+    }
+
+    // Entity validation blueprints
+    function isValidPrivateProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 320
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotebookSnapshot(data) {
+      return data.keys().hasAll(['ownerUid', 'title', 'year', 'isPublished', 'version', 'payload', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'title', 'year', 'isPublished', 'version', 'payload', 'createdAt', 'updatedAt', 'publishedAt'])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.ownerUid == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.year is string && data.year.size() >= 1 && data.year.size() <= 16
+        && data.isPublished is bool
+        && data.version is number && data.version >= 1
+        && data.payload is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('publishedAt' in data) || data.publishedAt is timestamp);
+    }
+
+    function isValidMediaMeta(data) {
+      return data.keys().hasAll(['ownerUid', 'pageKey', 'kind', 'mimeType', 'chunkCount', 'byteSize', 'isPublished', 'createdAt'])
+        && data.keys().hasOnly(['ownerUid', 'pageKey', 'kind', 'mimeType', 'chunkCount', 'byteSize', 'isPublished', 'createdAt'])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.ownerUid == request.auth.uid
+        && data.pageKey is string && data.pageKey.size() >= 1 && data.pageKey.size() <= 120
+        && data.kind in ['photo', 'video']
+        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 64
+        && (data.mimeType.matches('^image/.*') || data.mimeType.matches('^video/.*'))
+        && data.chunkCount is number && data.chunkCount >= 1 && data.chunkCount <= 20
+        && data.byteSize is number && data.byteSize >= 1 && data.byteSize <= 5500000
+        && data.isPublished is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMediaChunk(data) {
+      return data.keys().hasAll(['ownerUid', 'index', 'isPublished', 'data'])
+        && data.keys().hasOnly(['ownerUid', 'index', 'isPublished', 'data'])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.ownerUid == request.auth.uid
+        && data.index is number && data.index >= 0 && data.index < 20
+        && data.isPublished is bool
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 580000;
+    }
+
+    // Isolated PII user profile
+    match /users/{userId}/private/{docId} {
+      allow get: if isVerified() && isValidId(userId) && isValidId(docId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidId(docId)
+        && request.auth.uid == userId
+        && isValidPrivateProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidId(docId)
+        && request.auth.uid == userId
+        && isValidPrivateProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Owner-only editable draft snapshot
+    match /draft_notebooks/{notebookId} {
+      allow get: if isVerified() && isValidId(notebookId) && (isStudioOwner() || (resource != null && existing().ownerUid == request.auth.uid));
+      allow list: if false;
+      allow create: if isStudioOwner()
+        && isValidId(notebookId)
+        && isValidNotebookSnapshot(incoming())
+        && incoming().isPublished == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isStudioOwner()
+        && isValidId(notebookId)
+        && isValidNotebookSnapshot(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'year', 'version', 'payload', 'updatedAt']);
+      allow delete: if isStudioOwner() && isValidId(notebookId) && existing().ownerUid == request.auth.uid;
+    }
+
+    // Public showcase snapshot — anyone can read published recap without login!
+    match /public_notebooks/{notebookId} {
+      allow get: if isValidId(notebookId) && (resource == null || existing().isPublished == true || isStudioOwner());
+      allow list: if false;
+      allow create: if isStudioOwner()
+        && isValidId(notebookId)
+        && isValidNotebookSnapshot(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('publishedAt' in incoming()) || incoming().publishedAt == request.time);
+      allow update: if isStudioOwner()
+        && isValidId(notebookId)
+        && isValidNotebookSnapshot(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (!('publishedAt' in incoming()) || incoming().publishedAt == request.time)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'year', 'isPublished', 'version', 'payload', 'updatedAt', 'publishedAt']);
+      allow delete: if isStudioOwner() && isValidId(notebookId) && existing().ownerUid == request.auth.uid;
+    }
+
+    // Published media metadata — readable publicly when published
+    match /public_media/{mediaId} {
+      allow get: if isValidId(mediaId) && (resource == null || existing().isPublished == true || isStudioOwner());
+      allow list: if false;
+      allow create: if isStudioOwner()
+        && isValidId(mediaId)
+        && isValidMediaMeta(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isStudioOwner()
+        && isValidId(mediaId)
+        && isValidMediaMeta(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isPublished']);
+      allow delete: if isStudioOwner() && isValidId(mediaId) && existing().ownerUid == request.auth.uid;
+
+      // Chunked media slices with Master Gate check on writes
+      match /chunks/{chunkId} {
+        allow get: if isValidId(mediaId) && isValidId(chunkId) && (resource == null || existing().isPublished == true || isStudioOwner());
+        allow list: if resource.data.isPublished == true || isStudioOwner();
+        allow create: if isStudioOwner()
+          && isValidId(mediaId)
+          && isValidId(chunkId)
+          && isValidMediaChunk(incoming())
+          && exists(/databases/$(database)/documents/public_media/$(mediaId))
+          && get(/databases/$(database)/documents/public_media/$(mediaId)).data.ownerUid == request.auth.uid;
+        allow update: if isStudioOwner()
+          && isValidId(mediaId)
+          && isValidId(chunkId)
+          && isValidMediaChunk(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().index == existing().index
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isPublished']);
+        allow delete: if isStudioOwner()
+          && isValidId(mediaId)
+          && isValidId(chunkId)
+          && existing().ownerUid == request.auth.uid;
+      }
+    }
+  }
+}

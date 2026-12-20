@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { PassportData } from '../../types/passport';
+import { EditableText, useInlineEdit } from '../InlineEditContext';
 
 interface SummaryProps {
   data: PassportData;
@@ -7,8 +8,15 @@ interface SummaryProps {
 }
 
 export const SummaryLeftPage: React.FC<SummaryProps> = ({ data, isMobile = false }) => {
+  const { patchData } = useInlineEdit();
   const { summary, highlight } = data;
   const [imgErr, setImgErr] = useState(false);
+  const setField = (field: keyof PassportData['summary'], value: string) => {
+    patchData((prev) => ({
+      ...prev,
+      summary: { ...prev.summary, [field]: value },
+    }));
+  };
 
   return (
     <div
@@ -31,12 +39,18 @@ export const SummaryLeftPage: React.FC<SummaryProps> = ({ data, isMobile = false
 
       <div className={`relative z-10 h-full flex flex-col justify-between p-7 ${isMobile ? 'px-6' : 'pl-8 pr-10'}`}>
         <div className="border-b border-[#162844]/15 pb-3">
-          <p className="font-mono text-[9.5px] tracking-[0.18em] text-[#162844]/55 uppercase">
-            {summary.eyebrow}
-          </p>
-          <h2 className="font-serif font-semibold text-[25px] text-[#162844] leading-tight mt-0.5">
-            {summary.title}
-          </h2>
+          <EditableText
+            as="p"
+            value={summary.eyebrow}
+            onSave={(v) => setField('eyebrow', v)}
+            className="font-mono text-[9.5px] tracking-[0.18em] text-[#162844]/55 uppercase block"
+          />
+          <EditableText
+            as="h2"
+            value={summary.title}
+            onSave={(v) => setField('title', v)}
+            className="font-serif font-semibold text-[25px] text-[#162844] leading-tight mt-0.5 block"
+          />
         </div>
 
         {/* Mounted postcard photograph */}
@@ -61,20 +75,29 @@ export const SummaryLeftPage: React.FC<SummaryProps> = ({ data, isMobile = false
             )}
           </div>
           <div className="flex items-baseline justify-between gap-2 mt-1.5 px-0.5">
-            <span className="font-serif italic text-[10.5px] text-[#243245] truncate">
-              {summary.postcardCaption}
-            </span>
+            <EditableText
+              value={summary.postcardCaption}
+              onSave={(v) => setField('postcardCaption', v)}
+              className="font-serif italic text-[10.5px] text-[#243245] truncate block"
+            />
           </div>
-          <p className="font-mono text-[8px] uppercase tracking-[0.12em] text-[#162844]/50 px-0.5 mt-0.5">
-            {summary.postcardLocation}
-          </p>
+          <EditableText
+            as="p"
+            value={summary.postcardLocation}
+            onSave={(v) => setField('postcardLocation', v)}
+            className="font-mono text-[8px] uppercase tracking-[0.12em] text-[#162844]/50 px-0.5 mt-0.5 block"
+          />
         </div>
 
         {/* Reflection quote */}
         <blockquote className="py-1">
-          <p className="font-serif italic text-[14px] leading-[1.48] text-[#1E2C40]">
-            “{summary.reflectionQuote}”
-          </p>
+          <EditableText
+            as="p"
+            multiline
+            value={summary.reflectionQuote}
+            onSave={(v) => setField('reflectionQuote', v)}
+            className="font-serif italic text-[14px] leading-[1.48] text-[#1E2C40] block"
+          />
         </blockquote>
 
         {/* Takeaways list */}
@@ -84,7 +107,21 @@ export const SummaryLeftPage: React.FC<SummaryProps> = ({ data, isMobile = false
               <span className="font-mono text-[10px] text-[#A63A2B] shrink-0 mt-0.5 tabular-nums">
                 0{i + 1}
               </span>
-              <span>{line}</span>
+              <EditableText
+                value={line}
+                onSave={(v) =>
+                  patchData((prev) => ({
+                    ...prev,
+                    summary: {
+                      ...prev.summary,
+                      highlights: prev.summary.highlights.map((item, idx) =>
+                        idx === i ? v : item
+                      ),
+                    },
+                  }))
+                }
+                className="flex-1"
+              />
             </li>
           ))}
         </ul>
@@ -99,7 +136,14 @@ export const SummaryLeftPage: React.FC<SummaryProps> = ({ data, isMobile = false
 };
 
 export const ExitStampRightPage: React.FC<SummaryProps> = ({ data, isMobile = false }) => {
+  const { patchData } = useInlineEdit();
   const { summary, cover } = data;
+  const setField = (field: keyof PassportData['summary'], value: string) => {
+    patchData((prev) => ({
+      ...prev,
+      summary: { ...prev.summary, [field]: value },
+    }));
+  };
 
   return (
     <div
@@ -155,40 +199,54 @@ export const ExitStampRightPage: React.FC<SummaryProps> = ({ data, isMobile = fa
               color: summary.exitColor,
             }}
           >
-            <span className="font-mono text-[9.5px] font-semibold tracking-[0.18em] uppercase">
-              {summary.exitPort}
-            </span>
+            <EditableText
+              value={summary.exitPort}
+              onSave={(v) => setField('exitPort', v)}
+              className="font-mono text-[9.5px] font-semibold tracking-[0.18em] uppercase text-center"
+            />
             <div
               className="w-full h-px my-2"
               style={{ backgroundColor: `${summary.exitColor}88` }}
             />
-            <span className="font-display font-extrabold text-[27px] tracking-[0.06em] leading-none">
-              {summary.exitStatus}
-            </span>
-            <span className="font-mono font-semibold text-[12px] tracking-[0.14em] mt-2 tabular-nums">
-              {summary.exitDate}
-            </span>
+            <EditableText
+              value={summary.exitStatus}
+              onSave={(v) => setField('exitStatus', v)}
+              className="font-display font-extrabold text-[27px] tracking-[0.06em] leading-none text-center"
+            />
+            <EditableText
+              value={summary.exitDate}
+              onSave={(v) => setField('exitDate', v)}
+              className="font-mono font-semibold text-[12px] tracking-[0.14em] mt-2 tabular-nums text-center"
+            />
             <div
               className="w-full h-px my-2"
               style={{ backgroundColor: `${summary.exitColor}88` }}
             />
-            <span className="font-mono text-[9px] tracking-[0.16em] opacity-90">
-              {summary.exitCode}
-            </span>
+            <EditableText
+              value={summary.exitCode}
+              onSave={(v) => setField('exitCode', v)}
+              className="font-mono text-[9px] tracking-[0.16em] opacity-90 text-center"
+            />
           </div>
 
-          <p className="font-display text-[11.5px] text-[#3B495C] text-center max-w-[260px] mt-5">
-            {summary.nextYearNote}
-          </p>
+          <EditableText
+            as="p"
+            multiline
+            value={summary.nextYearNote}
+            onSave={(v) => setField('nextYearNote', v)}
+            className="font-display text-[11.5px] text-[#3B495C] text-center max-w-[260px] mt-5 block"
+          />
         </div>
 
         {/* Signature line + Notebook archive colophon barcode */}
         <div className="space-y-4">
-          <div className="border-b border-[#162844]/35 pb-1 flex items-end justify-between">
-            <span className="font-serif italic text-[26px] text-[#162844] leading-none pl-1">
-              {summary.signature}
-            </span>
-            <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-[#162844]/60">
+          <div className="border-b border-[#162844]/35 pb-1 flex items-end justify-between gap-2">
+            <EditableText
+              value={summary.signature}
+              onSave={(v) => setField('signature', v)}
+              className="font-serif italic text-[26px] text-[#162844] leading-none pl-1"
+            />
+            <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-[#162844]/60 shrink-0">
               Author Signature
             </span>
           </div>

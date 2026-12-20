@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { PassportData } from '../../types/passport';
 import { generateHeatmapMatrix } from '../../utils/exportUtils';
+import { EditableText, useInlineEdit } from '../InlineEditContext';
 
 interface HighlightProps {
   data: PassportData;
@@ -8,7 +9,14 @@ interface HighlightProps {
 }
 
 export const HighlightLeftPage: React.FC<HighlightProps> = ({ data, isMobile = false }) => {
+  const { patchData } = useInlineEdit();
   const { highlight, colors } = data;
+  const setHighlightField = (field: keyof PassportData['highlight'], value: string) => {
+    patchData((prev) => ({
+      ...prev,
+      highlight: { ...prev.highlight, [field]: value },
+    }));
+  };
 
   return (
     <div
@@ -43,48 +51,84 @@ export const HighlightLeftPage: React.FC<HighlightProps> = ({ data, isMobile = f
       <div className={`relative z-10 h-full flex flex-col justify-between p-8 ${isMobile ? 'px-7' : 'pr-10'}`}>
         {/* Eyebrow */}
         <div className="flex items-center justify-between border-b border-current/20 pb-3">
-          <span className="font-mono text-[10px] tracking-[0.2em] uppercase opacity-85">
-            {highlight.eyebrow}
-          </span>
+          <EditableText
+            value={highlight.eyebrow}
+            onSave={(v) => setHighlightField('eyebrow', v)}
+            className="font-mono text-[10px] tracking-[0.2em] uppercase opacity-85"
+          />
           <span className="font-mono text-[10px] opacity-75 tabular-nums">{data.cover.year}</span>
         </div>
 
         {/* Huge hero number */}
         <div className="my-auto space-y-3">
-          <div
-            className="font-serif font-bold text-[84px] leading-[0.9] tracking-[-0.03em] tabular-nums"
+          <EditableText
+            as="div"
+            value={highlight.heroNumber}
+            onSave={(v) => setHighlightField('heroNumber', v)}
+            className="font-serif font-bold text-[84px] leading-[0.9] tracking-[-0.03em] tabular-nums block"
             style={{ color: colors.highlightAccent }}
-          >
-            {highlight.heroNumber}
-          </div>
-          <p className="font-display font-semibold text-[21px] leading-snug tracking-[-0.01em]">
-            {highlight.heroUnit}
-          </p>
+          />
+          <EditableText
+            as="p"
+            value={highlight.heroUnit}
+            onSave={(v) => setHighlightField('heroUnit', v)}
+            className="font-display font-semibold text-[21px] leading-snug tracking-[-0.01em] block"
+          />
           <div className="h-px w-14 bg-current/35 my-3" />
-          <h3
-            className="font-serif italic text-[20px] leading-[1.28]"
+          <EditableText
+            as="h3"
+            multiline
+            value={highlight.headline}
+            onSave={(v) => setHighlightField('headline', v)}
+            className="font-serif italic text-[20px] leading-[1.28] block"
             style={{ textWrap: 'balance' }}
-          >
-            {highlight.headline}
-          </h3>
-          <p className="font-display text-[13px] leading-[1.58] opacity-88 max-w-[310px]">
-            {highlight.story}
-          </p>
+          />
+          <EditableText
+            as="p"
+            multiline
+            value={highlight.story}
+            onSave={(v) => setHighlightField('story', v)}
+            className="font-display text-[13px] leading-[1.58] opacity-88 max-w-[310px] block"
+          />
         </div>
 
         {/* Three quiet comparative stats */}
         <div className="grid grid-cols-3 gap-3 pt-4 border-t border-current/20">
           {highlight.metrics.slice(0, 3).map((m, idx) => (
             <div key={idx} className="space-y-0.5">
-              <div
-                className="font-mono font-semibold text-[22px] leading-none tabular-nums"
+              <EditableText
+                as="div"
+                value={m.value}
+                onSave={(v) =>
+                  patchData((prev) => ({
+                    ...prev,
+                    highlight: {
+                      ...prev.highlight,
+                      metrics: prev.highlight.metrics.map((item, i) =>
+                        i === idx ? { ...item, value: v } : item
+                      ),
+                    },
+                  }))
+                }
+                className="font-mono font-semibold text-[22px] leading-none tabular-nums block"
                 style={{ color: colors.highlightAccent }}
-              >
-                {m.value}
-              </div>
-              <div className="font-mono text-[9px] tracking-[0.1em] uppercase opacity-80 truncate">
-                {m.label}
-              </div>
+              />
+              <EditableText
+                as="div"
+                value={m.label}
+                onSave={(v) =>
+                  patchData((prev) => ({
+                    ...prev,
+                    highlight: {
+                      ...prev.highlight,
+                      metrics: prev.highlight.metrics.map((item, i) =>
+                        i === idx ? { ...item, label: v } : item
+                      ),
+                    },
+                  }))
+                }
+                className="font-mono text-[9px] tracking-[0.1em] uppercase opacity-80 truncate block"
+              />
             </div>
           ))}
         </div>
@@ -99,8 +143,15 @@ export const HighlightLeftPage: React.FC<HighlightProps> = ({ data, isMobile = f
 };
 
 export const HighlightRightPage: React.FC<HighlightProps> = ({ data, isMobile = false }) => {
+  const { patchData, isEditMode } = useInlineEdit();
   const { highlight, colors } = data;
   const [postcardErr, setPostcardErr] = useState(false);
+  const setHighlightField = (field: keyof PassportData['highlight'], value: string) => {
+    patchData((prev) => ({
+      ...prev,
+      highlight: { ...prev.highlight, [field]: value },
+    }));
+  };
 
   const matrix = useMemo(
     () => generateHeatmapMatrix(highlight.heatmapSeed, highlight.heatmapDensity),
@@ -144,8 +195,10 @@ export const HighlightRightPage: React.FC<HighlightProps> = ({ data, isMobile = 
 
       {/* Peeking tactile sunset postcard sticking out from top-right edge */}
       <div
-        aria-hidden="true"
-        className={`absolute bg-[#FAF4E8] p-1.5 pb-4 rounded-[3px] shadow-[0_10px_22px_rgba(12,18,16,0.34)] border border-black/10 z-20 pointer-events-none ${
+        aria-hidden={!isEditMode}
+        className={`absolute bg-[#FAF4E8] p-1.5 pb-4 rounded-[3px] shadow-[0_10px_22px_rgba(12,18,16,0.34)] border border-black/10 z-20 ${
+          isEditMode ? 'pointer-events-auto' : 'pointer-events-none'
+        } ${
           isMobile
             ? 'right-[12px] -top-[16px] w-[112px]'
             : '-right-[42px] -top-[20px] w-[144px]'
@@ -166,9 +219,12 @@ export const HighlightRightPage: React.FC<HighlightProps> = ({ data, isMobile = 
             <div className="w-full h-full bg-gradient-to-br from-[#F2A65A] via-[#D96B43] to-[#273859]" />
           )}
         </div>
-        <p className="font-serif italic text-[8.5px] text-[#2A3342] text-center mt-1 truncate">
-          {highlight.postcardLabel}
-        </p>
+        <EditableText
+          as="p"
+          value={highlight.postcardLabel}
+          onSave={(v) => setHighlightField('postcardLabel', v)}
+          className="font-serif italic text-[8.5px] text-[#2A3342] text-center mt-1 truncate block"
+        />
       </div>
 
       {/* Main right page content */}
@@ -177,9 +233,12 @@ export const HighlightRightPage: React.FC<HighlightProps> = ({ data, isMobile = 
           <p className="font-mono text-[9.5px] tracking-[0.18em] uppercase opacity-85">
             Page 04 · Intensity
           </p>
-          <h3 className="font-display font-bold text-[22px] leading-tight mt-0.5">
-            {highlight.heatmapTitle}
-          </h3>
+          <EditableText
+            as="h3"
+            value={highlight.heatmapTitle}
+            onSave={(v) => setHighlightField('heatmapTitle', v)}
+            className="font-display font-bold text-[22px] leading-tight mt-0.5 block"
+          />
         </div>
 
         {/* Heatmap ledger */}
@@ -236,20 +295,27 @@ export const HighlightRightPage: React.FC<HighlightProps> = ({ data, isMobile = 
             <span className="font-mono text-[10px] tracking-[0.12em] uppercase opacity-80">
               High-Water Mark
             </span>
-            <span
-              className="font-mono font-semibold text-[11.5px] tabular-nums"
+            <EditableText
+              value={highlight.peakDayLabel}
+              onSave={(v) => setHighlightField('peakDayLabel', v)}
+              className="font-mono font-semibold text-[11.5px] tabular-nums text-right"
               style={{ color: colors.highlightAccent }}
-            >
-              {highlight.peakDayLabel}
-            </span>
+            />
           </div>
-          <p className="font-display text-[12px] leading-relaxed opacity-85">
-            {highlight.heatmapCaption}
-          </p>
+          <EditableText
+            as="p"
+            multiline
+            value={highlight.heatmapCaption}
+            onSave={(v) => setHighlightField('heatmapCaption', v)}
+            className="font-display text-[12px] leading-relaxed opacity-85 block"
+          />
         </div>
 
         <div className="flex items-center justify-between pt-2 font-mono text-[9px] opacity-60 tabular-nums">
-          <span>{highlight.postcardStamp}</span>
+          <EditableText
+            value={highlight.postcardStamp}
+            onSave={(v) => setHighlightField('postcardStamp', v)}
+          />
           <span>04</span>
         </div>
       </div>

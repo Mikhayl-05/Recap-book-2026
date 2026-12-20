@@ -1,5 +1,6 @@
 import React from 'react';
 import { PassportData } from '../../types/passport';
+import { EditableText, useInlineEdit } from '../InlineEditContext';
 
 interface CoverProps {
   data: PassportData;
@@ -59,7 +60,14 @@ const DotMatrixSunburst: React.FC<{ color: string }> = ({ color }) => {
 };
 
 export const FrontCover: React.FC<CoverProps> = ({ data, isMobile = false }) => {
+  const { patchData } = useInlineEdit();
   const { cover, colors } = data;
+  const setCoverField = (field: keyof PassportData['cover'], value: string) => {
+    patchData((prev) => ({
+      ...prev,
+      cover: { ...prev.cover, [field]: value },
+    }));
+  };
   const foilClass =
     cover.foil === 'silver'
       ? 'foil-silver'
@@ -127,50 +135,65 @@ export const FrontCover: React.FC<CoverProps> = ({ data, isMobile = false }) => 
         {/* Embossed passport layout */}
         <div className="relative z-10 h-full flex flex-col items-center justify-between py-11 px-10 pl-12 text-center">
           <div className="space-y-2.5 w-full">
-            <p className="font-mono text-[10.5px] tracking-[0.28em] uppercase opacity-80" style={{ color: foilHex }}>
-              {cover.eyebrow}
-            </p>
+            <EditableText
+              as="p"
+              value={cover.eyebrow}
+              onSave={(v) => setCoverField('eyebrow', v)}
+              className="font-mono text-[10.5px] tracking-[0.28em] uppercase opacity-80 block"
+              style={{ color: foilHex }}
+            />
             <div className="h-px w-12 mx-auto" style={{ backgroundColor: `${foilHex}55` }} />
           </div>
 
-          <div className="flex flex-col items-center gap-4 -mt-2">
-            <h1
+          <div className="flex flex-col items-center gap-4 -mt-2 w-full">
+            <EditableText
+              as="h1"
+              value={cover.title}
+              onSave={(v) => setCoverField('title', v)}
               className={`font-display font-bold text-[42px] leading-[1.02] tracking-[-0.025em] ${foilClass}`}
               style={{ textWrap: 'balance' }}
-            >
-              {cover.title}
-            </h1>
-            <p
+            />
+            <EditableText
+              as="p"
+              value={cover.subtitle}
+              onSave={(v) => setCoverField('subtitle', v)}
               className="font-serif italic text-[15px] tracking-[0.01em] opacity-85"
               style={{ color: foilHex }}
-            >
-              {cover.subtitle}
-            </p>
+            />
 
             <div className="my-2">
               <DotMatrixSunburst color={foilHex} />
             </div>
 
-            <div
+            <EditableText
+              as="div"
+              value={cover.year}
+              onSave={(v) => setCoverField('year', v)}
               className={`font-mono font-semibold text-[32px] tracking-[0.14em] tabular-nums ${foilClass}`}
-            >
-              {cover.year}
-            </div>
+            />
           </div>
 
           <div className="w-full space-y-2 pt-3 border-t" style={{ borderColor: `${foilHex}30` }}>
-            <p
-              className={`font-display font-semibold text-[15px] tracking-[0.12em] uppercase truncate ${foilClass}`}
-            >
-              {cover.ownerName}
-            </p>
+            <EditableText
+              as="p"
+              value={cover.ownerName}
+              onSave={(v) => setCoverField('ownerName', v)}
+              className={`font-display font-semibold text-[15px] tracking-[0.12em] uppercase truncate block ${foilClass}`}
+            />
             <div
               className="flex items-center justify-center gap-2 font-mono text-[10px] tracking-[0.12em] opacity-75 tabular-nums"
               style={{ color: foilHex }}
             >
-              <span>{cover.passportNo}</span>
+              <EditableText
+                value={cover.passportNo}
+                onSave={(v) => setCoverField('passportNo', v)}
+              />
               <span aria-hidden="true">·</span>
-              <span className="truncate">{cover.issuingOffice}</span>
+              <EditableText
+                value={cover.issuingOffice}
+                onSave={(v) => setCoverField('issuingOffice', v)}
+                className="truncate"
+              />
             </div>
           </div>
         </div>
@@ -203,7 +226,14 @@ export const FrontCover: React.FC<CoverProps> = ({ data, isMobile = false }) => 
 };
 
 export const BackCover: React.FC<CoverProps> = ({ data, isMobile = false }) => {
+  const { patchData } = useInlineEdit();
   const { cover, colors } = data;
+  const setCoverField = (field: keyof PassportData['cover'], value: string) => {
+    patchData((prev) => ({
+      ...prev,
+      cover: { ...prev.cover, [field]: value },
+    }));
+  };
   const foilHex =
     cover.foil === 'silver'
       ? '#cfd7e2'
@@ -248,22 +278,33 @@ export const BackCover: React.FC<CoverProps> = ({ data, isMobile = false }) => {
       />
 
       <div className="relative z-10 h-full flex flex-col items-center justify-between py-14 px-12 pr-14 text-center">
-        <span className="font-mono text-[10px] tracking-[0.26em] uppercase opacity-70" style={{ color: foilHex }}>
-          {cover.editionLabel}
-        </span>
+        <EditableText
+          value={cover.editionLabel}
+          onSave={(v) => setCoverField('editionLabel', v)}
+          className="font-mono text-[10px] tracking-[0.26em] uppercase opacity-70"
+          style={{ color: foilHex }}
+        />
 
         <div className="space-y-5 max-w-[260px]">
           <div
             className="w-16 h-16 mx-auto rounded-full flex items-center justify-center border"
             style={{ borderColor: `${foilHex}55` }}
           >
-            <span className="font-mono text-[13px] font-semibold tracking-[0.12em]" style={{ color: foilHex }}>
-              {cover.year}
-            </span>
+            <EditableText
+              value={cover.year}
+              onSave={(v) => setCoverField('year', v)}
+              className="font-mono text-[13px] font-semibold tracking-[0.12em] text-center"
+              style={{ color: foilHex }}
+            />
           </div>
-          <p className="font-serif italic text-[16px] leading-relaxed opacity-85" style={{ color: foilHex }}>
-            {cover.backNote}
-          </p>
+          <EditableText
+            as="p"
+            multiline
+            value={cover.backNote}
+            onSave={(v) => setCoverField('backNote', v)}
+            className="font-serif italic text-[16px] leading-relaxed opacity-85 block"
+            style={{ color: foilHex }}
+          />
         </div>
 
         <div className="space-y-2">
@@ -276,9 +317,13 @@ export const BackCover: React.FC<CoverProps> = ({ data, isMobile = false }) => {
               />
             ))}
           </div>
-          <p className="font-mono text-[9.5px] tracking-[0.2em] opacity-65" style={{ color: foilHex }}>
-            {cover.passportNo}
-          </p>
+          <EditableText
+            as="p"
+            value={cover.passportNo}
+            onSave={(v) => setCoverField('passportNo', v)}
+            className="font-mono text-[9.5px] tracking-[0.2em] opacity-65 block"
+            style={{ color: foilHex }}
+          />
         </div>
       </div>
     </div>

@@ -1,0 +1,169 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private authenticated account profile isolated per user UID (contains PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 320
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "NotebookSnapshot": {
+      "title": "NotebookSnapshot",
+      "description": "Complete 2026 Recap Notebook state including cover, editorial pages, custom pages, and freeform canvas stickers/text/vector doodles.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "year": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "isPublished": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "number"
+        },
+        "payload": {
+          "type": "object",
+          "description": "Structured native map containing PassportData and canvasPages."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerUid", "title", "year", "isPublished", "version", "payload", "createdAt", "updatedAt"]
+    },
+    "PublicMediaMeta": {
+      "title": "PublicMediaMeta",
+      "description": "Metadata for an uploaded photo or short video sticker chunked in a subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pageKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["photo", "video"]
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "chunkCount": {
+          "type": "number"
+        },
+        "byteSize": {
+          "type": "number"
+        },
+        "isPublished": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerUid", "pageKey", "kind", "mimeType", "chunkCount", "byteSize", "isPublished", "createdAt"]
+    },
+    "PublicMediaChunk": {
+      "title": "PublicMediaChunk",
+      "description": "Single base64-encoded binary slice (< 420 KB) belonging to a PublicMediaMeta document.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "index": {
+          "type": "number"
+        },
+        "isPublished": {
+          "type": "boolean"
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 580000
+        }
+      },
+      "required": ["ownerUid", "index", "isPublished", "data"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Owner-only isolated user profile storing email PII."
+    },
+    "/draft_notebooks/{notebookId}": {
+      "schema": { "$ref": "#/entities/NotebookSnapshot" },
+      "description": "Owner-only editable draft snapshot before publishing."
+    },
+    "/public_notebooks/{notebookId}": {
+      "schema": { "$ref": "#/entities/NotebookSnapshot" },
+      "description": "Publicly readable published showcase snapshot for everyone without login."
+    },
+    "/public_media/{mediaId}": {
+      "schema": { "$ref": "#/entities/PublicMediaMeta" },
+      "description": "Publicly readable photo/video media metadata for published stickers."
+    },
+    "/public_media/{mediaId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/PublicMediaChunk" },
+      "description": "Chunked base64 payloads for published photo/video stickers."
+    }
+  }
+}

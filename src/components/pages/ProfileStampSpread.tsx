@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { PassportData, MonthlyStamp } from '../../types/passport';
+import { EditableText, useInlineEdit } from '../InlineEditContext';
 
 interface ProfileStampProps {
   data: PassportData;
@@ -10,8 +11,16 @@ export const ProfileLeftPage: React.FC<{ data: PassportData; isMobile?: boolean 
   data,
   isMobile = false,
 }) => {
+  const { patchData, isEditMode } = useInlineEdit();
   const { profile, cover } = data;
   const [imgFailed, setImgFailed] = useState(false);
+
+  const setProfileField = (field: keyof PassportData['profile'], value: string) => {
+    patchData((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, [field]: value },
+    }));
+  };
 
   return (
     <div
@@ -39,8 +48,10 @@ export const ProfileLeftPage: React.FC<{ data: PassportData; isMobile?: boolean 
 
       {/* Tactile sticking-out red "HELLO my name is" sticker badge */}
       <div
-        aria-hidden="true"
-        className={`absolute bg-[#D93829] rounded-[7px] shadow-[0_6px_16px_rgba(18,22,28,0.28)] border border-white/25 overflow-hidden z-20 pointer-events-none ${
+        aria-hidden={!isEditMode}
+        className={`absolute bg-[#D93829] rounded-[7px] shadow-[0_6px_16px_rgba(18,22,28,0.28)] border border-white/25 overflow-hidden z-20 ${
+          isEditMode ? 'pointer-events-auto' : 'pointer-events-none'
+        } ${
           isMobile
             ? 'left-[14px] -top-[14px] w-[124px]'
             : '-left-[44px] top-[34px] w-[148px]'
@@ -48,12 +59,18 @@ export const ProfileLeftPage: React.FC<{ data: PassportData; isMobile?: boolean 
         style={{ transform: isMobile ? 'rotate(-4deg)' : 'rotate(-7deg)' }}
       >
         <div className="pt-1.5 pb-1 text-center text-white leading-none">
-          <div className="font-display font-extrabold text-[15px] tracking-[0.06em]">
-            {profile.badgeTop}
-          </div>
-          <div className="font-display text-[8.5px] font-medium opacity-95 mt-0.5">
-            {profile.badgeSub}
-          </div>
+          <EditableText
+            as="div"
+            value={profile.badgeTop}
+            onSave={(v) => setProfileField('badgeTop', v)}
+            className="font-display font-extrabold text-[15px] tracking-[0.06em]"
+          />
+          <EditableText
+            as="div"
+            value={profile.badgeSub}
+            onSave={(v) => setProfileField('badgeSub', v)}
+            className="font-display text-[8.5px] font-medium opacity-95 mt-0.5"
+          />
         </div>
         <div className="bg-white mx-1.5 mb-1.5 py-1.5 px-1 text-center rounded-[3px]">
           <span className="font-serif italic font-semibold text-[13px] text-[#162844] truncate block">
@@ -70,8 +87,12 @@ export const ProfileLeftPage: React.FC<{ data: PassportData; isMobile?: boolean 
             <p className="font-mono text-[9.5px] tracking-[0.18em] text-[#162844]/60 uppercase">
               Page 01 · About Me
             </p>
-            <p className="font-mono text-[10px] font-medium text-[#162844]/85 tabular-nums">
-              Started {profile.issuedDate}
+            <p className="font-mono text-[10px] font-medium text-[#162844]/85 tabular-nums flex items-center justify-end gap-1">
+              <span>Started</span>
+              <EditableText
+                value={profile.issuedDate}
+                onSave={(v) => setProfileField('issuedDate', v)}
+              />
             </p>
           </div>
         </div>
@@ -104,9 +125,12 @@ export const ProfileLeftPage: React.FC<{ data: PassportData; isMobile?: boolean 
                   </div>
                 )}
               </div>
-              <p className="font-mono text-[8px] text-[#162844]/55 text-center mt-1 truncate">
-                {profile.avatarCaption}
-              </p>
+              <EditableText
+                as="p"
+                value={profile.avatarCaption}
+                onSave={(v) => setProfileField('avatarCaption', v)}
+                className="font-mono text-[8px] text-[#162844]/55 text-center mt-1 truncate block"
+              />
             </div>
           </div>
 
@@ -115,9 +139,12 @@ export const ProfileLeftPage: React.FC<{ data: PassportData; isMobile?: boolean 
               <p className="font-mono text-[9px] tracking-[0.16em] text-[#162844]/55 uppercase">
                 My Name
               </p>
-              <h2 className="font-serif font-semibold text-[25px] leading-[1.08] text-[#162844] break-words">
-                {profile.fullName}
-              </h2>
+              <EditableText
+                as="h2"
+                value={profile.fullName}
+                onSave={(v) => setProfileField('fullName', v)}
+                className="font-serif font-semibold text-[25px] leading-[1.08] text-[#162844] break-words block"
+              />
             </div>
 
             <div className="space-y-1.5 text-[12px]">
@@ -125,17 +152,21 @@ export const ProfileLeftPage: React.FC<{ data: PassportData; isMobile?: boolean 
                 <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-[#162844]/50 block">
                   Practice
                 </span>
-                <span className="font-display font-medium text-[#1D2B3E] leading-snug block">
-                  {profile.role}
-                </span>
+                <EditableText
+                  value={profile.role}
+                  onSave={(v) => setProfileField('role', v)}
+                  className="font-display font-medium text-[#1D2B3E] leading-snug block"
+                />
               </div>
               <div className="border-b border-dotted border-[#162844]/25 pb-1">
                 <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] text-[#162844]/50 block">
                   Home Base
                 </span>
-                <span className="font-display font-medium text-[#1D2B3E]">
-                  {profile.location}
-                </span>
+                <EditableText
+                  value={profile.location}
+                  onSave={(v) => setProfileField('location', v)}
+                  className="font-display font-medium text-[#1D2B3E] block"
+                />
               </div>
             </div>
           </div>
@@ -143,9 +174,13 @@ export const ProfileLeftPage: React.FC<{ data: PassportData; isMobile?: boolean 
 
         {/* Motto quote */}
         <blockquote className="my-2 px-3 py-2.5 bg-[#F2ECDF]/85 border-t border-b border-[#162844]/12">
-          <p className="font-serif italic text-[13.5px] leading-[1.48] text-[#223044]">
-            “{profile.quote}”
-          </p>
+          <EditableText
+            as="p"
+            multiline
+            value={profile.quote}
+            onSave={(v) => setProfileField('quote', v)}
+            className="font-serif italic text-[13.5px] leading-[1.48] text-[#223044] block"
+          />
         </blockquote>
 
         {/* Custom stats 2x2 ledger */}
@@ -155,12 +190,36 @@ export const ProfileLeftPage: React.FC<{ data: PassportData; isMobile?: boolean 
               key={stat.id}
               className="border-b border-[#162844]/18 pb-1.5 flex items-baseline justify-between gap-2"
             >
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#162844]/60 truncate">
-                {stat.label}
-              </span>
-              <span className="font-display font-bold text-[22px] text-[#162844] tabular-nums leading-none">
-                {stat.value}
-              </span>
+              <EditableText
+                value={stat.label}
+                onSave={(v) =>
+                  patchData((prev) => ({
+                    ...prev,
+                    profile: {
+                      ...prev.profile,
+                      stats: prev.profile.stats.map((s) =>
+                        s.id === stat.id ? { ...s, label: v } : s
+                      ),
+                    },
+                  }))
+                }
+                className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#162844]/60 truncate"
+              />
+              <EditableText
+                value={stat.value}
+                onSave={(v) =>
+                  patchData((prev) => ({
+                    ...prev,
+                    profile: {
+                      ...prev.profile,
+                      stats: prev.profile.stats.map((s) =>
+                        s.id === stat.id ? { ...s, value: v } : s
+                      ),
+                    },
+                  }))
+                }
+                className="font-display font-bold text-[22px] text-[#162844] tabular-nums leading-none text-right"
+              />
             </div>
           ))}
         </div>
@@ -235,6 +294,7 @@ export const MonthlyStampsRightPage: React.FC<ProfileStampProps & { isMobile?: b
   onToggleStamp,
   isMobile = false,
 }) => {
+  const { patchData } = useInlineEdit();
   const { profile } = data;
   const stampedCount = profile.stamps.filter((s) => s.stamped).length;
 
@@ -266,9 +326,17 @@ export const MonthlyStampsRightPage: React.FC<ProfileStampProps & { isMobile?: b
             <p className="font-mono text-[9.5px] tracking-[0.18em] text-[#162844]/65 uppercase">
               Page 02 · Year Log
             </p>
-            <h2 className="font-display font-bold text-[22px] text-[#162844] leading-tight mt-0.5">
-              {profile.stampHeader}
-            </h2>
+            <EditableText
+              as="h2"
+              value={profile.stampHeader}
+              onSave={(v) =>
+                patchData((prev) => ({
+                  ...prev,
+                  profile: { ...prev.profile, stampHeader: v },
+                }))
+              }
+              className="font-display font-bold text-[22px] text-[#162844] leading-tight mt-0.5 block"
+            />
           </div>
           <div className="text-right font-mono text-[10.5px] text-[#162844]/75 tabular-nums">
             <span className="font-semibold text-[#162844]">{stampedCount}</span> / 12 stamped
@@ -284,7 +352,15 @@ export const MonthlyStampsRightPage: React.FC<ProfileStampProps & { isMobile?: b
 
         {/* Subtle instruction + footer */}
         <div className="flex items-center justify-between pt-2 border-t border-[#162844]/12 font-mono text-[9.5px] text-[#162844]/62">
-          <span>{profile.stampSubheader}</span>
+          <EditableText
+            value={profile.stampSubheader}
+            onSave={(v) =>
+              patchData((prev) => ({
+                ...prev,
+                profile: { ...prev.profile, stampSubheader: v },
+              }))
+            }
+          />
           <span className="tabular-nums">02</span>
         </div>
       </div>

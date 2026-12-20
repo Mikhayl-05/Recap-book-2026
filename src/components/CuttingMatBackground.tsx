@@ -7,15 +7,20 @@ interface CuttingMatBackgroundProps {
 const HORIZONTAL_NUMS = Array.from({ length: 24 }, (_, i) => i + 1);
 const VERTICAL_NUMS = Array.from({ length: 15 }, (_, i) => i + 1);
 
+/**
+ * Oversized architectural cutting mat world designed to live INSIDE the
+ * unified camera stage so zooming & panning moves the desk, rulers, grid,
+ * and leaf shadows together with the 2P notebook!
+ */
 export const CuttingMatBackground: React.FC<CuttingMatBackgroundProps> = React.memo(
   ({ matColor }) => {
     return (
       <div
-        className="fixed inset-0 overflow-hidden pointer-events-none select-none"
-        style={{ backgroundColor: matColor, contain: 'strict' }}
+        className="absolute -inset-[120%] pointer-events-none select-none overflow-hidden"
+        style={{ backgroundColor: matColor }}
         aria-hidden="true"
       >
-        {/* Fine architectural grid overlay */}
+        {/* Seamless fine architectural grid across the entire pan/zoom desk */}
         <div
           className="absolute inset-0"
           style={{
@@ -30,93 +35,79 @@ export const CuttingMatBackground: React.FC<CuttingMatBackgroundProps> = React.m
           }}
         />
 
-        {/* Matte vinyl surface lighting vignette */}
+        {/* Matte vinyl desk lighting vignette centered on the notebook */}
         <div
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(ellipse 85% 80% at 46% 42%, rgba(255,248,225,0.11) 0%, rgba(12,26,18,0.08) 58%, rgba(6,16,11,0.44) 100%)',
+              'radial-gradient(ellipse 36% 36% at 50% 50%, rgba(255,248,225,0.12) 0%, rgba(12,26,18,0.08) 52%, rgba(6,16,11,0.48) 100%)',
           }}
         />
 
-        {/* Outer crisp printed mat border */}
-        <div className="absolute inset-2.5 sm:inset-5 border border-[#e6f3e8]/30 rounded-[6px]" />
-        <div className="absolute inset-[14px] sm:inset-[26px] border border-[#e6f3e8]/12" />
+        {/* Printed A2 cutting mat ruler frame centered around the open notebook */}
+        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[1180px] h-[820px] max-w-[94vw] max-h-[90vh] sm:max-w-none sm:max-h-none border border-[#e6f3e8]/32 rounded-[8px]">
+          <div className="absolute inset-[7px] border border-[#e6f3e8]/14 rounded-[4px]" />
 
-        {/* Top ruler numbers */}
-        <div className="hidden sm:flex absolute top-6 left-10 right-10 justify-between font-mono text-[10px] tracking-wider text-[#e8f5eb]/50 tabular-nums">
-          {HORIZONTAL_NUMS.map((n) => (
-            <div key={`top-${n}`} className="flex flex-col items-center gap-0.5">
-              <span className="w-px h-1.5 bg-[#e8f5eb]/35" />
-              <span>{String(n).padStart(2, '0')}</span>
-            </div>
-          ))}
-        </div>
+          {/* Top ruler numbers */}
+          <div className="flex absolute top-2 left-8 right-8 justify-between font-mono text-[10px] tracking-wider text-[#e8f5eb]/50 tabular-nums">
+            {HORIZONTAL_NUMS.map((n) => (
+              <div key={`top-${n}`} className="flex flex-col items-center gap-0.5">
+                <span className="w-px h-1.5 bg-[#e8f5eb]/35" />
+                <span>{String(n).padStart(2, '0')}</span>
+              </div>
+            ))}
+          </div>
 
-        {/* Bottom ruler numbers */}
-        <div className="hidden sm:flex absolute bottom-6 left-10 right-10 justify-between font-mono text-[10px] tracking-wider text-[#e8f5eb]/45 tabular-nums">
-          {HORIZONTAL_NUMS.map((n) => (
-            <div key={`bot-${n}`} className="flex flex-col items-center gap-0.5">
-              <span>{String(n).padStart(2, '0')}</span>
-              <span className="w-px h-1.5 bg-[#e8f5eb]/35" />
-            </div>
-          ))}
-        </div>
+          {/* Bottom ruler numbers */}
+          <div className="flex absolute bottom-2 left-8 right-8 justify-between font-mono text-[10px] tracking-wider text-[#e8f5eb]/45 tabular-nums">
+            {HORIZONTAL_NUMS.map((n) => (
+              <div key={`bot-${n}`} className="flex flex-col items-center gap-0.5">
+                <span>{String(n).padStart(2, '0')}</span>
+                <span className="w-px h-1.5 bg-[#e8f5eb]/35" />
+              </div>
+            ))}
+          </div>
 
-        {/* Left ruler numbers */}
-        <div className="hidden md:flex absolute left-6 top-14 bottom-14 flex-col justify-between font-mono text-[10px] text-[#e8f5eb]/45 tabular-nums">
-          {VERTICAL_NUMS.map((n) => (
-            <div key={`left-${n}`} className="flex items-center gap-1">
-              <span className="h-px w-1.5 bg-[#e8f5eb]/35" />
-              <span>{n}</span>
-            </div>
-          ))}
-        </div>
+          {/* Left ruler numbers */}
+          <div className="flex absolute left-2.5 top-10 bottom-10 flex-col justify-between font-mono text-[10px] text-[#e8f5eb]/45 tabular-nums">
+            {VERTICAL_NUMS.map((n) => (
+              <div key={`left-${n}`} className="flex items-center gap-1">
+                <span className="h-px w-1.5 bg-[#e8f5eb]/35" />
+                <span>{n}</span>
+              </div>
+            ))}
+          </div>
 
-        {/* Right ruler numbers */}
-        <div className="hidden md:flex absolute right-6 top-14 bottom-14 flex-col justify-between font-mono text-[10px] text-[#e8f5eb]/45 tabular-nums">
-          {VERTICAL_NUMS.map((n) => (
-            <div key={`right-${n}`} className="flex items-center gap-1">
-              <span>{n}</span>
-              <span className="h-px w-1.5 bg-[#e8f5eb]/35" />
-            </div>
-          ))}
-        </div>
+          {/* Right ruler numbers */}
+          <div className="flex absolute right-2.5 top-10 bottom-10 flex-col justify-between font-mono text-[10px] text-[#e8f5eb]/45 tabular-nums">
+            {VERTICAL_NUMS.map((n) => (
+              <div key={`right-${n}`} className="flex items-center gap-1">
+                <span>{n}</span>
+                <span className="h-px w-1.5 bg-[#e8f5eb]/35" />
+              </div>
+            ))}
+          </div>
 
-        {/* Subtle mobile edge tick ruler */}
-        <div className="flex sm:hidden absolute top-3.5 left-6 right-6 justify-between opacity-35">
-          {Array.from({ length: 12 }, (_, i) => (
-            <span key={i} className={`w-px bg-[#e8f5eb] ${i % 3 === 0 ? 'h-2.5' : 'h-1.5'}`} />
-          ))}
-        </div>
-        <div className="flex sm:hidden absolute bottom-3.5 left-6 right-6 justify-between opacity-30">
-          {Array.from({ length: 12 }, (_, i) => (
-            <span key={i} className={`w-px bg-[#e8f5eb] ${i % 3 === 0 ? 'h-2.5' : 'h-1.5'}`} />
-          ))}
-        </div>
+          {/* Cutting mat spec print */}
+          <div className="flex items-center gap-3 absolute bottom-8 left-10 font-mono text-[9.5px] tracking-[0.2em] text-[#e8f5eb]/44 uppercase">
+            <span>Self-Healing Mat · A2</span>
+            <span>·</span>
+            <span>Grid 10mm</span>
+            <span>·</span>
+            <span>45° / 60°</span>
+          </div>
 
-        {/* Architectural angle guides */}
-        <svg
-          className="hidden sm:block absolute inset-0 w-full h-full opacity-[0.14]"
-          preserveAspectRatio="none"
-        >
-          <line x1="6%" y1="94%" x2="20%" y2="70%" stroke="#e8f5eb" strokeWidth="1" strokeDasharray="6 6" />
-          <line x1="6%" y1="94%" x2="28%" y2="82%" stroke="#e8f5eb" strokeWidth="1" strokeDasharray="4 6" />
-          <line x1="94%" y1="94%" x2="80%" y2="70%" stroke="#e8f5eb" strokeWidth="1" strokeDasharray="6 6" />
-        </svg>
-
-        {/* Cutting mat spec print */}
-        <div className="hidden lg:flex items-center gap-4 absolute bottom-11 left-12 font-mono text-[9.5px] tracking-[0.2em] text-[#e8f5eb]/42 uppercase">
-          <span>Self-Healing Mat · A2</span>
-          <span>·</span>
-          <span>Grid 10mm</span>
-          <span>·</span>
-          <span>45° / 60°</span>
+          {/* Architectural angle guides */}
+          <svg className="absolute inset-0 w-full h-full opacity-[0.14]" preserveAspectRatio="none">
+            <line x1="6%" y1="94%" x2="22%" y2="68%" stroke="#e8f5eb" strokeWidth="1" strokeDasharray="6 6" />
+            <line x1="6%" y1="94%" x2="30%" y2="80%" stroke="#e8f5eb" strokeWidth="1" strokeDasharray="4 6" />
+            <line x1="94%" y1="94%" x2="78%" y2="68%" stroke="#e8f5eb" strokeWidth="1" strokeDasharray="6 6" />
+          </svg>
         </div>
 
         {/* Soft warm afternoon sunbeam patch */}
         <div
-          className="sun-patch absolute -top-24 -left-20 w-[68vw] h-[68vh] rounded-full blur-2xl sm:blur-3xl"
+          className="sun-patch absolute left-[28%] top-[24%] w-[48%] h-[48%] rounded-full blur-3xl"
           style={{
             background:
               'radial-gradient(circle, rgba(255, 241, 198, 0.28) 0%, rgba(255, 232, 175, 0.08) 52%, transparent 75%)',
@@ -125,7 +116,7 @@ export const CuttingMatBackground: React.FC<CuttingMatBackgroundProps> = React.m
 
         {/* Animated dappled tree leaf shadow canopy layer A */}
         <svg
-          className="leaf-shadow-a absolute -inset-[8%] w-[116%] h-[116%] opacity-[0.30] blur-[10px] sm:blur-[14px]"
+          className="leaf-shadow-a absolute left-[22%] top-[22%] w-[56%] h-[56%] opacity-[0.30] blur-[12px]"
           viewBox="0 0 1200 800"
           preserveAspectRatio="xMidYMid slice"
         >
@@ -144,9 +135,9 @@ export const CuttingMatBackground: React.FC<CuttingMatBackgroundProps> = React.m
           </g>
         </svg>
 
-        {/* Secondary soft shadow layer (desktop/tablet only to save mobile GPU budget) */}
+        {/* Secondary soft shadow layer */}
         <svg
-          className="hidden sm:block leaf-shadow-b absolute -inset-[8%] w-[116%] h-[116%] opacity-[0.20] blur-[18px]"
+          className="hidden sm:block leaf-shadow-b absolute left-[22%] top-[22%] w-[56%] h-[56%] opacity-[0.20] blur-[18px]"
           viewBox="0 0 1200 800"
           preserveAspectRatio="xMidYMid slice"
         >

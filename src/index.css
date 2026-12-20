@@ -4,6 +4,7 @@
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Fraunces", ui-serif, Georgia, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-hand: "Caveat", ui-serif, cursive;
 }
 
 @layer base {
@@ -32,16 +33,6 @@
   }
 }
 
-/* Safe area padding helpers for notched phones */
-.safe-pt {
-  padding-top: max(1rem, env(safe-area-inset-top));
-}
-
-.safe-pb {
-  padding-bottom: max(1rem, env(safe-area-inset-bottom));
-}
-
-/* Hidden scrollbars for horizontal tab strips */
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -50,68 +41,158 @@
   display: none;
 }
 
-/* 3D Book mechanics (desktop double-spread & mobile hinged 3D leaves) */
-.passport-stage {
+/* =====================================================================
+ * REALISTIC 2P ISOLATED 3D PAGE CURL ENGINE
+ * Elements & stickers sit inside the flipping leaf with overflow: visible
+ * so every photo, video, text, and doodle physically rides the turning page!
+ * ===================================================================== */
+.flip-stage {
   perspective: 2200px;
-  perspective-origin: 50% 46%;
+  perspective-origin: 50% 48%;
 }
 
-.passport-stage-mobile {
-  perspective: 1550px;
-  perspective-origin: 36% 48%;
-}
-
-.passport-book {
+.flip-leaf-base {
+  position: absolute;
+  top: 0;
   transform-style: preserve-3d;
-  transition: transform 780ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.passport-sheet {
-  transform-style: preserve-3d;
-  transform-origin: left center;
-  transition: transform 860ms cubic-bezier(0.25, 0.84, 0.3, 1);
-  will-change: transform;
-}
-
-.passport-sheet.is-flipped {
-  transform: rotateY(-180deg);
-}
-
-.passport-leaf-mobile {
-  transform-style: preserve-3d;
-  transform-origin: left center;
-  transition:
-    transform 680ms cubic-bezier(0.24, 0.82, 0.28, 1),
-    opacity 320ms ease;
-  will-change: transform;
-}
-
-.passport-leaf-mobile.is-flipped {
-  transform: rotateY(-172deg) translateZ(1px);
-}
-
-/* Dynamic glossy/matte shadow sweep while a leaf swings through 3D space */
-.passport-flip-shade {
-  opacity: 0;
-  transition: opacity 420ms ease;
+  -webkit-transform-style: preserve-3d;
   pointer-events: none;
+  will-change: transform;
 }
 
-.passport-sheet.is-swinging .passport-flip-shade,
-.passport-leaf-mobile.is-swinging .passport-flip-shade {
-  opacity: 1;
-}
-
-.passport-face {
+.flip-leaf-face {
+  position: absolute;
+  inset: 0;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  transform: translateZ(0.6px);
-  transform-style: flat;
-  isolation: isolate;
+  overflow: visible;
 }
 
-.passport-face-back {
-  transform: rotateY(180deg) translateZ(0.6px);
+.flip-leaf-back {
+  transform: rotateY(180deg);
+}
+
+@keyframes flipSpreadNext {
+  0% {
+    transform: translateZ(2px) rotateY(0deg) scale(1);
+  }
+  38% {
+    transform: translateZ(42px) rotateY(-68deg) scale(1.028);
+  }
+  58% {
+    transform: translateZ(46px) rotateY(-108deg) scale(1.03);
+  }
+  100% {
+    transform: translateZ(2px) rotateY(-180deg) scale(1);
+  }
+}
+
+@keyframes flipSpreadPrev {
+  0% {
+    transform: translateZ(2px) rotateY(0deg) scale(1);
+  }
+  38% {
+    transform: translateZ(42px) rotateY(68deg) scale(1.028);
+  }
+  58% {
+    transform: translateZ(46px) rotateY(108deg) scale(1.03);
+  }
+  100% {
+    transform: translateZ(2px) rotateY(180deg) scale(1);
+  }
+}
+
+.animate-spread-next {
+  transform-origin: left center;
+  animation: flipSpreadNext 680ms cubic-bezier(0.28, 0.72, 0.22, 1) forwards;
+}
+
+.animate-spread-prev {
+  transform-origin: right center;
+  animation: flipSpreadPrev 680ms cubic-bezier(0.28, 0.72, 0.22, 1) forwards;
+}
+
+/* Dynamic cast shadow across the facing page during flip */
+@keyframes facingShadowSweep {
+  0% {
+    opacity: 0;
+  }
+  36% {
+    opacity: 0.42;
+  }
+  64% {
+    opacity: 0.34;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-facing-shadow {
+  animation: facingShadowSweep 680ms cubic-bezier(0.28, 0.72, 0.22, 1) forwards;
+}
+
+/* Dynamic curved sheen gliding across the turning leaf */
+@keyframes leafSheenSweep {
+  0% {
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.1;
+  }
+}
+
+.animate-leaf-sheen {
+  animation: leafSheenSweep 680ms cubic-bezier(0.28, 0.72, 0.22, 1) forwards;
+}
+
+/* Die-cut white sticker outline (works magically on transparent PNGs AND rectangular photos!) */
+.sticker-diecut {
+  filter:
+    drop-shadow(3px 0 0 #ffffff)
+    drop-shadow(-3px 0 0 #ffffff)
+    drop-shadow(0 3px 0 #ffffff)
+    drop-shadow(0 -3px 0 #ffffff)
+    drop-shadow(2px 2px 0 #ffffff)
+    drop-shadow(-2px 2px 0 #ffffff)
+    drop-shadow(2px -2px 0 #ffffff)
+    drop-shadow(-2px -2px 0 #ffffff)
+    drop-shadow(0 8px 14px rgba(10, 18, 14, 0.34));
+}
+
+@keyframes stickerPop {
+  0% {
+    transform: scale(0.88);
+  }
+  65% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-sticker-pop {
+  animation: stickerPop 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Lightweight confetti particle burst for interactive elements */
+@keyframes confettiBurst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx), var(--ty), 0) rotate(var(--rot)) scale(0.5);
+  }
+}
+
+.confetti-dot {
+  animation: confettiBurst 760ms cubic-bezier(0.16, 0.84, 0.38, 1) forwards;
 }
 
 /* Embossed metallic foil effects */
@@ -160,12 +241,11 @@
   filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.55)) drop-shadow(0 -0.5px 0 rgba(255, 224, 209, 0.25));
 }
 
-/* Tactile ink stamp feel */
 .ink-stamp {
   mix-blend-mode: multiply;
 }
 
-/* Animated dappled sunlight leaf shadows (compositor-only, tuned for mobile GPU) */
+/* Animated dappled sunlight leaf shadows */
 @keyframes leafDriftA {
   0% {
     transform: translate3d(-1.6%, -1.1%, 0) rotate(-1.2deg) scale(1.03);
@@ -215,53 +295,21 @@
   will-change: opacity;
 }
 
-/* Mobile slide-in animation for single-page reader */
-@keyframes mobilePageEnterNext {
-  from {
-    opacity: 0;
-    transform: translate3d(26px, 0, 0) scale(0.985) rotate(0.6deg);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
-  }
-}
-
-@keyframes mobilePageEnterPrev {
-  from {
-    opacity: 0;
-    transform: translate3d(-26px, 0, 0) scale(0.985) rotate(-0.6deg);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
-  }
-}
-
-.animate-page-next {
-  animation: mobilePageEnterNext 280ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.animate-page-prev {
-  animation: mobilePageEnterPrev 280ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .leaf-shadow-a,
   .leaf-shadow-b,
   .sun-patch,
-  .animate-page-next,
-  .animate-page-prev {
-    animation: none;
-  }
-  .passport-book,
-  .passport-sheet,
-  .passport-leaf-mobile {
-    transition-duration: 120ms;
+  .animate-spread-next,
+  .animate-spread-prev,
+  .animate-facing-shadow,
+  .animate-leaf-sheen,
+  .animate-sticker-pop,
+  .confetti-dot {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
   }
 }
 
-/* Custom subtle scrollbars for customize drawer */
 .drawer-scroll {
   -webkit-overflow-scrolling: touch;
 }
@@ -275,11 +323,7 @@
   background: rgba(22, 44, 82, 0.18);
   border-radius: 999px;
 }
-.drawer-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(22, 44, 82, 0.32);
-}
 
-/* Subtle paper grain pattern layered on top of flat/colored spreads */
 .paper-grain-overlay {
   background-image: url("/src/assets/images/archival_paper_texture_1797688374539.jpg");
   background-size: cover;
@@ -292,23 +336,37 @@
   background-position: center;
 }
 
-/* Thin subtle drafting grid for blueprint rhythm page */
-.blueprint-grid {
+.blueprint-grid,
+.pattern-blueprint {
   background-image:
     linear-gradient(to right, rgba(255, 255, 255, 0.09) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.09) 1px, transparent 1px);
   background-size: 28px 28px;
 }
 
-/* Subtle passport archival grid for monthly stamp sheet */
-.archival-grid {
+.archival-grid,
+.pattern-grid {
   background-image:
-    linear-gradient(to right, rgba(22, 44, 82, 0.065) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(22, 44, 82, 0.065) 1px, transparent 1px);
+    linear-gradient(to right, rgba(22, 44, 82, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(22, 44, 82, 0.08) 1px, transparent 1px);
   background-size: 22px 22px;
 }
 
-/* Better range input touch thumb */
+.pattern-lined {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 27px,
+    rgba(22, 44, 82, 0.12) 27px,
+    rgba(22, 44, 82, 0.12) 28px
+  );
+}
+
+.pattern-dots {
+  background-image: radial-gradient(rgba(22, 44, 82, 0.22) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
 input[type="range"] {
   min-height: 28px;
 }
